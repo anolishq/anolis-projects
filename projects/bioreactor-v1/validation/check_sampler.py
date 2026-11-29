@@ -3,8 +3,8 @@
 (anolishq/anolis-projects#127).
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
-anolis-runtime, against anolis-provider-bread in mock mode, as
-check_invalid_dose_schedule.py does, then:
+anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
+mode, as check_invalid_dose_schedule.py does, then:
 
 1. with the impeller running, enables the sampler on a short schedule and
    expects dcmt0 motor 1 at sample_pwm while motor 2 stays at impeller_pwm;
@@ -16,7 +16,7 @@ check_invalid_dose_schedule.py does, then:
 Needs an anolis-runtime built with automation, and PyYAML.
 
 Usage:
-  check_sampler.py --runtime PATH --bread PATH [--port N] [--tree PATH]
+  check_sampler.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
 
 Exit status: 0 if every check passes, 1 if one fails, 2 on a setup error.
 """
@@ -50,13 +50,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runtime", required=True, help="anolis-runtime binary, built with automation")
     parser.add_argument("--bread", required=True, help="anolis-provider-bread binary")
+    parser.add_argument("--ezo", required=True, help="anolis-provider-ezo binary")
     parser.add_argument("--port", type=int, default=18492)
     parser.add_argument("--tree", type=pathlib.Path, default=TREE, help="behavior tree to run (default: this project's)")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="bioreactor-sampler-check-") as tmp:
         workdir = pathlib.Path(tmp)
-        config = write_configs(workdir, args.bread, args.port, args.tree)
+        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree)
         log = (workdir / "runtime.log").open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)

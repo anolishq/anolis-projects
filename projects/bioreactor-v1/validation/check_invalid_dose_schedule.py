@@ -3,7 +3,8 @@
 the bioreactor's motor writes (anolishq/anolis-projects#103).
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
-anolis-runtime, against anolis-provider-bread in mock mode, then:
+anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
+mode, then:
 
 1. puts dose 1 mid-pulse with the impeller running;
 2. gives the disabled dose 2 an invalid schedule, and expects the impeller
@@ -20,7 +21,7 @@ anolishq/anolis-provider-bread#204.
 Needs an anolis-runtime built with automation, and PyYAML.
 
 Usage:
-  check_invalid_dose_schedule.py --runtime PATH --bread PATH [--port N] [--tree PATH]
+  check_invalid_dose_schedule.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
 
 Exit status: 0 if every check passes, 1 if one fails, 2 on a setup error.
 """
@@ -42,10 +43,11 @@ import yaml
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
 AUTOMATION_CONFIG = PROJECT / "config" / "anolis-runtime.bioreactor.automation.yaml"
 BREAD_CONFIG = PROJECT / "config" / "provider-bread.bioreactor.yaml"
+EZO_CONFIG = PROJECT / "config" / "provider-ezo.bioreactor.yaml"
 TREE = PROJECT / "behaviors" / "bioreactor_stir_dual_dosing.xml"
 
 
-def write_configs(workdir: pathlib.Path, bread: str, port: int, tree: pathlib.Path) -> pathlib.Path:
+def write_configs(workdir: pathlib.Path, bread: str, ezo: str, port: int, tree: pathlib.Path) -> pathlib.Path:
     bread_doc = yaml.safe_load(BREAD_CONFIG.read_text(encoding="utf-8"))
     bread_doc["hardware"]["bus_path"] = "mock://bioreactor-dose-check"
     bread_doc["hardware"].pop("max_bus_hz", None)
@@ -53,6 +55,13 @@ def write_configs(workdir: pathlib.Path, bread: str, port: int, tree: pathlib.Pa
         device.pop("command_watchdog_ms", None)
     bread_path = workdir / "provider-bread.yaml"
     bread_path.write_text(yaml.safe_dump(bread_doc, sort_keys=False), encoding="utf-8")
+
+    # The tree calls ezo0 (pH and DO compensation), and the runtime refuses a
+    # tree that names a provider the config does not declare (anolis#808).
+    ezo_doc = yaml.safe_load(EZO_CONFIG.read_text(encoding="utf-8"))
+    ezo_doc["hardware"]["bus_path"] = "mock://bioreactor-dose-check-ezo"
+    ezo_path = workdir / "provider-ezo.yaml"
+    ezo_path.write_text(yaml.safe_dump(ezo_doc, sort_keys=False), encoding="utf-8")
 
     doc = yaml.safe_load(AUTOMATION_CONFIG.read_text(encoding="utf-8"))
     doc["runtime"]["data_dir"] = str(workdir / "data")
@@ -65,7 +74,15 @@ def write_configs(workdir: pathlib.Path, bread: str, port: int, tree: pathlib.Pa
             "timeout_ms": 5000,
             "hello_timeout_ms": 2000,
             "ready_timeout_ms": 10000,
-        }
+        },
+        {
+            "id": "ezo0",
+            "command": ezo,
+            "args": ["--config", str(ezo_path)],
+            "timeout_ms": 5000,
+            "hello_timeout_ms": 5000,
+            "ready_timeout_ms": 10000,
+        },
     ]
     doc["telemetry"] = {"enabled": False}
     doc.pop("health", None)
@@ -124,13 +141,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runtime", required=True, help="anolis-runtime binary, built with automation")
     parser.add_argument("--bread", required=True, help="anolis-provider-bread binary")
+    parser.add_argument("--ezo", required=True, help="anolis-provider-ezo binary")
     parser.add_argument("--port", type=int, default=18491)
     parser.add_argument("--tree", type=pathlib.Path, default=TREE, help="behavior tree to run (default: this project's)")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="bioreactor-dose-check-") as tmp:
         workdir = pathlib.Path(tmp)
-        config = write_configs(workdir, args.bread, args.port, args.tree)
+        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree)
         log = (workdir / "runtime.log").open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)
