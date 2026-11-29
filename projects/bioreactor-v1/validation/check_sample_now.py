@@ -4,7 +4,8 @@ beside the periodic sampler, on dcmt0 motor 1.
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime (0.9.0+, for RequestedPulseWindow), against
-anolis-provider-bread in mock mode, as check_sampler.py does, then, with the
+anolis-provider-bread and anolis-provider-ezo in mock mode, as check_sampler.py
+does, then, with the
 impeller running and the periodic sampler off:
 
 1. expects no pulse before any request;
@@ -20,7 +21,7 @@ impeller running and the periodic sampler off:
 Needs an anolis-runtime built with automation, and PyYAML.
 
 Usage:
-  check_sample_now.py --runtime PATH --bread PATH [--port N] [--tree PATH]
+  check_sample_now.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
 
 Exit status: 0 if every check passes, 1 if one fails, 2 on a setup error.
 """
@@ -43,13 +44,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runtime", required=True, help="anolis-runtime binary, built with automation")
     parser.add_argument("--bread", required=True, help="anolis-provider-bread binary")
+    parser.add_argument("--ezo", required=True, help="anolis-provider-ezo binary")
     parser.add_argument("--port", type=int, default=18493)
     parser.add_argument("--tree", type=pathlib.Path, default=TREE, help="behavior tree to run (default: this project's)")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="bioreactor-sample-now-check-") as tmp:
         workdir = pathlib.Path(tmp)
-        config = write_configs(workdir, args.bread, args.port, args.tree)
+        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree)
         log = (workdir / "runtime.log").open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)

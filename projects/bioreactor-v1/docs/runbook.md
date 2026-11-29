@@ -398,7 +398,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 > runtime stays in AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling
 > inputs` at ERROR every tick until the schedule is valid again
 > (anolishq/anolis-projects#103). `validation/check_invalid_dose_schedule.py`
-> checks this against a mock bread provider, and `validation/check_sampler.py`
+> checks this against mock bread and ezo providers, and `validation/check_sampler.py`
 > checks the sampler the same way (anolishq/anolis-projects#127).
 
 > **"Sample now" runs the sample pump once per press**, beside the periodic
@@ -411,7 +411,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 > other short. `sample_enable` switches only the periodic schedule. Start's
 > sample-pump brake check applies while `sample_enable` is on, so with the
 > periodic schedule off, check that brake by hand before pressing.
-> `validation/check_sample_now.py` checks this against a mock bread provider.
+> `validation/check_sample_now.py` checks this against mock bread and ezo providers.
 
 > **Parameters are not persisted.** Every value above reverts to the default in
 > this table whenever the runtime restarts — including across an upgrade. A
