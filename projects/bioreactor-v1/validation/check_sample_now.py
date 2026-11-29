@@ -5,8 +5,7 @@ beside the periodic sampler, on dcmt0 motor 1.
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime (0.9.0+, for RequestedPulseWindow), against
 anolis-provider-bread and anolis-provider-ezo in mock mode, as check_sampler.py
-does, then, with the
-impeller running and the periodic sampler off:
+does, then, with the impeller running and the periodic sampler off:
 
 1. expects no pulse before any request;
 2. increases sample_requests, as the button does, and expects dcmt0 motor 1
