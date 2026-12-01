@@ -381,9 +381,8 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | Parameter                   | Type  | Default | Description                           |
 | --------------------------- | ----- | ------- | ------------------------------------- |
 | `impeller_enable`           | bool  | false   | Enable the impeller (dcmt0 motor 1)   |
-| `impeller_rpm`              | int64 | 60      | Impeller speed in closed loop, 0–300 RPM; not maximal by design. 0 stops it in open loop |
+| `impeller_rpm`              | int64 | 100     | Impeller speed in closed loop, 0–190 RPM. 190 keeps the impeller's PWM at or under 150 (see "Impeller speed loop"). 0 stops it in open loop |
 | `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
-| `dose_pwm`                  | int64 | 240     | Dose pump PWM (0–255)                 |
 | `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
 | `dose_interval_s`           | int64 | 900     | Interval between doses                |
 | `dose_pulse_s`              | int64 | 5       | Duration of a dose; must be less than `dose_interval_s` |
@@ -446,6 +445,18 @@ put the run in FAULT (see "Heater"). Leave AUTO, clear the fault with
 `clear_faults`, release the brakes, and enter AUTO again: the fresh tree drives
 the impeller at its first tick.
 
+### Impeller speed loop
+
+Before it sets dcmt0's motor modes, the tree sends `set_speed_ff` each time it
+writes the stirring state: static 0, 1.494 rpm per PWM (`rpm_per_pwm1_x1000`
+1494) and the PI trim bounded to ±20 PWM, motor 2 all zeros. These are the
+bench values that held 100 and 200 rpm within 5 % in 0.22 s. The firmware keeps
+them in RAM only, so a dcmt0 reset loses them until the tree's next write. The
+PWM is about `impeller_rpm / 1.494` plus at most 20, so the 190 rpm cap keeps
+it near 147, under the 150 limit.
+
+The dose pump (dcmt0 motor 2) runs on/off at PWM 255.
+
 > **Parameters are not persisted.** Every value above reverts to the default in
 > this table whenever the runtime restarts — including across an upgrade. A
 > setting you changed during a run is gone after a restart. At startup the
@@ -457,14 +468,14 @@ the impeller at its first tick.
 >
 > The *current* value of every parameter, and whether it is a default or an
 > operator value, is in `GET /v0/parameters`. While in AUTO, the behaviour tree
-> also logs the five numeric parameters it reads with `GetParameter`
-> (`impeller_rpm`, `dose_pwm`, `sample_pwm`, `heater_pad_setpoint_c`,
+> also logs the four numeric parameters it reads with `GetParameter`
+> (`impeller_rpm`, `sample_pwm`, `heater_pad_setpoint_c`,
 > `compensation_temp_c`) on every tick; parameters read with
 > `GetParameterBool` or `GetParameterInt64` are not logged:
 >
 > ```
 > journalctl -u anolis-runtime -f | grep GetParameterNode
-> # [GetParameterNode] Read parameter 'impeller_rpm' = 60
+> # [GetParameterNode] Read parameter 'impeller_rpm' = 100
 > ```
 >
 > At `tick_rate_hz: 2` that is twice a second. No `GetParameterNode` line is

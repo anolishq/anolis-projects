@@ -8,7 +8,7 @@ mode, then, on dcmt0 (motor 1 the impeller in closed speed, motor 2 the dose
 pump):
 
 1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
-   closed speed at impeller_rpm and motor 2 at dose_pwm;
+   closed speed at impeller_rpm and motor 2 at PWM 255;
 2. with dosing disabled, gives it an invalid schedule, and expects the
    impeller still to turn off and on: a disabled schedule cannot fail the
    tree;
@@ -197,7 +197,7 @@ def main() -> int:
                 api.mode("dcmt0", 1) == "closed_speed" and api.motor("dcmt0", "motor1_value") == rpm
             )
             stopped = lambda: api.mode("dcmt0", 1) == "open_loop" and api.motor("dcmt0", "motor1_value") == 0  # noqa: E731
-            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 240)", lambda: api.motor("dcmt0", "motor2_value") == 240, 15)
+            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 255)", lambda: api.motor("dcmt0", "motor2_value") == 255, 15)
             ok &= eventually("the impeller runs in closed speed at 60", impeller(60), 15)
             if not ok:
                 return 2
