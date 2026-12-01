@@ -56,14 +56,19 @@ has its own environment:
 
 | Slice | Address | Build |
 | --- | --- | --- |
-| RLHT | 0x13 | `pio run -e gen1_nano -t upload` |
+| RLHT | 0x13 | `PLATFORMIO_BUILD_FLAGS="-DRLHT_NO_RISE_DELTA_C=-1.0e9" pio run -e gen1_nano -t upload` |
 | DCMT (impeller, dose pump) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20 -DMOTOR1_CPR=672" pio run -e gen1_nano_m1enc_speed -t upload` |
 | DCMT (turbidity, sample pump) | 0x15 | `pio run -e gen1_nano_analog1 -t upload` |
 
 `gen1_nano_m1enc_speed` builds the impeller's encoder on port 1 with the speed
 loop; without `-DMOTOR1_CPR=672` its speed loop counts 848 per turn and runs the
 impeller about 26 % fast. `gen1_nano_analog1` builds port 1 as the turbidity
-sensor's analog inputs. Make sure `PLATFORMIO_BUILD_FLAGS` is unset for the
+sensor's analog inputs. The RLHT's flag turns its no-rise check off for this
+vessel, which it trips in every configuration measured (feastorg/Slice_RLHT#88):
+with the delta that large, every reading at near-full output counts as a rise,
+so the check never latches. Overtemp and sensor faults still latch. Built from
+Slice_RLHT main 43f4535, host-tested only; rebuild without the flag once #88 is
+resolved. Make sure `PLATFORMIO_BUILD_FLAGS` is unset for the
 other two boards. Two DCMTs on one address collide on the bus. The board generation
 is a build flag and cannot be read over the bus, so check the environment before
 you flash. Unplug the USB cable afterwards. A laptop left on a Slice's USB port

@@ -331,8 +331,10 @@ and trips on this vessel in every configuration above
 (feastorg/Slice_RLHT#88, open). Anolis reads those faults as
 `bread0/rlht0/faults` and clears them with `clear_faults` (bread 0.14.0 and
 later, on firmware advertising `RLHT_CAP_FAULTS`), but a no-rise trip still
-latches the heater off mid-run. Until #88 is resolved, run this rig's RLHT on
-firmware without the no-rise check, or watch for the trip.
+latches the heater off mid-run. Until #88 is resolved, this rig's RLHT is built
+with `-DRLHT_NO_RISE_DELTA_C=-1.0e9`, which keeps the no-rise check from ever
+latching while overtemp and sensor faults still do (docs/quickstart-on-pi.md,
+"Slice firmware").
 
 **The guard.** `scripts/heater_guard.py` polls rlht0 every 31 s and appends a
 CSV row. A row is one instant, not an average. The 31 s steps through the
