@@ -5,8 +5,8 @@
 | Slot   | Device | Type                                 | I²C address |
 | ------ | ------ | ------------------------------------ | ----------- |
 | bread0 | rlht0  | RLHT (relay heater; TC1 in the liquid, TC2 on the heater pad) | 0x13 |
-| bread0 | dcmt0  | DCMT (sample pump ch1, impeller ch2) | 0x14        |
-| bread0 | dcmt1  | DCMT (dose1 ch1, dose2 ch2)          | 0x15        |
+| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20 -DMOTOR1_CPR=672` | 0x14 |
+| bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; sample pump m2): env `gen1_nano_analog1` | 0x15 |
 | ezo0   | ph0    | Atlas EZO-pH                         | 0x63        |
 | ezo0   | do0    | Atlas EZO-DO                         | 0x61        |
 | adafruit0 | room0 | BME280 room air (temperature, pressure, humidity), beside the vessel | 0x76 |
@@ -203,21 +203,24 @@ then caps the pad temperature, and an open pad thermocouple stops the heater.
 
 In AUTO the behavior tree does this. On the operator panel, set the
 **Heater** group's pad setpoint and turn it on. While it is on, the tree sends
-the five settings below on the first entry to AUTO after the runtime starts,
-whenever the setpoint changes, and again every `command_keepalive_s` (30 s). A
-later entry to AUTO sends them with the next keepalive: at once if the last send
-was 30 s or more ago, otherwise within 30 s. While it is off, the tree turns the
-heater off.
+the five settings below on every entry to AUTO (each starts the tree afresh,
+anolis 0.18.0), whenever the setpoint changes, and again every
+`command_keepalive_s` (30 s). While it is off, the tree turns the heater off.
 
 **The tree heats only while the impeller stirs** (#165). Turn the **Stirring**
 group on as well, at a speed above 0. The tree turns the heater off within a
-tick when the impeller is switched off or set to 0, or when dcmt0's motor 2
-reads braked, reads an applied value of 0, or has a reading that is not OK. A
-watchdog trip, an e-stop hold and a motor fault each engage that brake.
-Releasing the brake does not restart the motor: it stays at 0 until the tree's
-next write to dcmt0, at most `command_keepalive_s` later, and the heater stays
-off until then. The heater comes back on by itself once the impeller is
-driven again with its brake released.
+tick when the impeller is switched off or set to 0, or when dcmt0's motor 1
+(the impeller, in closed speed) reads braked, reads a speed of 0, or has a
+reading that is not OK. A watchdog trip, an e-stop hold and a motor fault each
+engage that brake, zero the speed setpoint and keep the motor's mode. While
+the brake is on, dcmt0 refuses the tree's writes, and the tree sends a refused
+write again every `command_min_spacing_ms` (`sent`, anolis 0.18.0), so three
+refusals put the run in FAULT within about a second of the next write:
+at most `command_keepalive_s` after the hold. Recovery is outside AUTO, where
+the BLOCK gating policy lets the operator call: leave AUTO, clear the trip or
+fault, release both brakes, and enter AUTO again. Each entry to AUTO starts the
+tree afresh, so its first tick drives the impeller at `impeller_rpm` again, and
+the heater comes back on once the impeller turns.
 
 The heater's mode-transition behaviour:
 
@@ -232,11 +235,14 @@ Nothing comes back on by itself. When the slices answer again, the runtime
 drives their safe state (heater and motors off) and refuses automation's calls
 to them until AUTO is entered again. Operate shows "came back after a loss.
 Automation won't drive them until you go MANUAL → AUTO", with a button to
-Mode. After three refused calls (about 60 s at the 30 s keepalive) the run
-goes to FAULT; the way back is then FAULT → MANUAL → AUTO. Either way, once back
-in AUTO the keepalive sends the five settings again, so nothing needs retyping.
+Mode. After three refused calls the run goes to FAULT: since anolis 0.18.0 the
+tree sends a refused call again every `command_min_spacing_ms`, so that is about
+a second after the first refusal, where it was about 60 s at the 30 s keepalive.
+The way back is then FAULT → MANUAL → AUTO. Either way, each entry to AUTO starts
+the tree afresh and its first tick sends the five settings again, so nothing
+needs retyping.
 The loop starts from zero, so the relay builds up over several minutes. Measured on the
-reference rig on 2026-11-07: a 10 s e-stop (bus errors from 19:58:50), the
+reference rig on 2026-11-07, before anolis 0.18.0: a 10 s e-stop (bus errors from 19:58:50), the
 first refused call at 19:59:05, FAULT at 20:00:05, AUTO at 20:00:26, and the
 pad rising again from 20:02.
 
@@ -259,8 +265,8 @@ box's label before sending.
    different selection while that channel's loop runs with a setpoint, which
    is why this step comes before 4 and 5; resending the selection in force is
    accepted.
-3. `set_pid_x10`: `kp1_x10` 255, `ki1_x10` 10, `kd1_x10` 0, and 0 for all
-   three channel 2 gains.
+3. `set_pid_x1000`: `kp1_x1000` 25500, `ki1_x1000` 1000, `kd1_x1000` 0, and 0
+   for all three channel 2 gains (kp 25.5, ki 1.0, as before; bread 0.14.0).
 4. `set_mode`: `closed_loop`.
 5. `set_setpoints`: `setpoint1_c` = the pad setpoint, `setpoint2_c` 0.
 
@@ -322,9 +328,20 @@ relying on it.
 **Firmware.** Current Slice_RLHT firmware adds over-temperature, no-rise and
 sensor faults. Its no-rise check needs about 1 °C/min at 90 % output or more,
 and trips on this vessel in every configuration above
-(feastorg/Slice_RLHT#88). Anolis can't read or clear those faults yet
-(anolis-provider-bread#217). Don't update this rig's RLHT firmware until both
-are resolved.
+(feastorg/Slice_RLHT#88, open). Anolis reads those faults as
+`bread0/rlht0/faults` and clears them with `clear_faults` (bread 0.14.0 and
+later, on firmware advertising `RLHT_CAP_FAULTS`), but a no-rise trip still
+latches the heater off mid-run. Until #88 is resolved, this rig's RLHT is built
+with `-DRLHT_NO_RISE_DELTA_C=-1.0e9`, which keeps the no-rise check from ever
+latching while overtemp and sensor faults still do (docs/quickstart-on-pi.md,
+"Slice firmware"). That removes the one firmware check for a pad
+thermocouple (TC2) that has come off the pad: it reads near room temperature,
+the loop drives full output, and neither overtemp nor the sensor fault can see
+it, since both read that same probe. With the override, run
+`scripts/heater_guard.py`: its detach check (`--detach-delta`,
+`--detach-seconds`) and `--liquid-max` both read the liquid thermocouple (TC1),
+which still catches it. Set `--liquid-max` for the culture; it defaults to
+45 °C.
 
 **The guard.** `scripts/heater_guard.py` polls rlht0 every 31 s and appends a
 CSV row. A row is one instant, not an average. The 31 s steps through the
@@ -363,25 +380,17 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 
 | Parameter                   | Type  | Default | Description                           |
 | --------------------------- | ----- | ------- | ------------------------------------- |
-| `impeller_enable`           | bool  | false   | Enable impeller motor                 |
-| `impeller_pwm`              | int64 | 100     | Impeller PWM (0–255); not maximal by design |
-| `dose1_enable`              | bool  | false   | Enable dosing pump 1                  |
-| `dose1_pwm`                 | int64 | 240     | Dose 1 PWM (0–255)                    |
-| `dose1_startup_delay_s`     | int64 | 60      | Delay before first dose 1 pulse       |
-| `dose1_interval_s`          | int64 | 900     | Interval between dose 1 pulses        |
-| `dose1_pulse_s`             | int64 | 5       | Duration of dose 1 pulse; must be less than `dose1_interval_s` |
-| `dose1_max_pulses_per_hour` | int64 | 0       | Rate cap for dose 1 (0 = unlimited)   |
-| `dose2_enable`              | bool  | false   | Enable dosing pump 2                  |
-| `dose2_pwm`                 | int64 | 240     | Dose 2 PWM (0–255)                    |
-| `dose2_startup_delay_s`     | int64 | 60      | Delay before first dose 2 pulse       |
-| `dose2_interval_s`          | int64 | 900     | Interval between dose 2 pulses        |
-| `dose2_pulse_s`             | int64 | 5       | Duration of dose 2 pulse; must be less than `dose2_interval_s` |
-| `dose2_max_pulses_per_hour` | int64 | 0       | Rate cap for dose 2 (0 = unlimited)   |
-| `sample_enable`             | bool  | false   | Enable the sample pump's schedule     |
-| `sample_pwm`                | int64 | 240     | Sample pump PWM (0–255)               |
-| `sample_startup_delay_s`    | int64 | 60      | Delay before the first sample pulse   |
-| `sample_interval_s`         | int64 | 900     | Interval between sample pulses        |
-| `sample_pulse_s`            | int64 | 5       | Duration of a sample pulse; must be less than `sample_interval_s` |
+| `impeller_enable`           | bool  | false   | Enable the impeller (dcmt0 motor 1)   |
+| `impeller_rpm`              | int64 | 60      | Impeller speed in closed loop, 0–300 RPM; not maximal by design. 0 stops it in open loop |
+| `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
+| `dose_pwm`                  | int64 | 240     | Dose pump PWM (0–255)                 |
+| `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
+| `dose_interval_s`           | int64 | 900     | Interval between doses                |
+| `dose_pulse_s`              | int64 | 5       | Duration of a dose; must be less than `dose_interval_s` |
+| `dose_max_pulses_per_hour`  | int64 | 0       | Rate cap for dosing (0 = unlimited)   |
+| `turbidity_enable`          | bool  | false   | Enable the turbidity sampler (dcmt1 motor 1) |
+| `turbidity_interval_s`      | int64 | 900     | Interval between turbidity bursts, 60–86400 s (see "Turbidity") |
+| `sample_pwm`                | int64 | 240     | Sample pump PWM (0–255), dcmt1 motor 2 |
 | `sample_requests`           | int64 | 0       | "Sample now" counter: each increase runs one sample pulse |
 | `sample_request_delay_s`    | int64 | 0       | Delay from a "Sample now" press to its pulse |
 | `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
@@ -391,27 +400,51 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `command_keepalive_s`       | int64 | 30      | Keepalive interval for motor and heater commands |
 | `command_min_spacing_ms`    | int64 | 500     | Minimum spacing between commands      |
 
-> **A dose or sample pulse must be shorter than its interval.** Each parameter
-> is checked against its own range only, so `dose1_interval_s: 3` is accepted while
-> `dose1_pulse_s` is 5. The tree then turns that dose channel off, whether or
-> not it is enabled, and keeps writing the impeller and the other channel. The
-> runtime stays in AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling
-> inputs` at ERROR every tick until the schedule is valid again
+> **A dose must be shorter than its interval.** Each parameter is checked
+> against its own range only, so `dose_interval_s: 3` is accepted while
+> `dose_pulse_s` is 5. The tree then turns the dose pump off, whether or not
+> dosing is enabled, and keeps writing the impeller. The runtime stays in
+> AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling inputs` at
+> ERROR every tick until the schedule is valid again
 > (anolishq/anolis-projects#103). `validation/check_invalid_dose_schedule.py`
-> checks this against mock bread and ezo providers, and `validation/check_sampler.py`
-> checks the sampler the same way (anolishq/anolis-projects#127).
+> checks this against mock bread and ezo providers.
 
-> **"Sample now" runs the sample pump once per press**, beside the periodic
-> schedule. The operator panel's button increases `sample_requests` by one; in
-> AUTO the tree runs the pump at `sample_pwm`, `sample_request_delay_s` after
-> the press, for `sample_request_pulse_s`. A press while a requested pulse is
-> waiting or running adds nothing (`max_queued` 1). The panel refuses a press
-> outside AUTO, since the tree reads presses only while it runs. The periodic and requested pulses share the pump: it runs
-> while either is on and stops only when both are off, so neither cuts the
-> other short. `sample_enable` switches only the periodic schedule. Start's
-> sample-pump brake check applies while `sample_enable` is on, so with the
-> periodic schedule off, check that brake by hand before pressing.
-> `validation/check_sample_now.py` checks this against mock bread and ezo providers.
+> **"Sample now" runs the sample pump once per press.** The operator panel's
+> button increases `sample_requests` by one; in AUTO the tree runs the pump
+> (dcmt1 motor 2) at `sample_pwm`, `sample_request_delay_s` after the press,
+> for `sample_request_pulse_s`. A press while a requested pulse is waiting or
+> running adds nothing (`max_queued` 1). The panel refuses a press outside
+> AUTO, since the tree reads presses only while it runs, and while the sample
+> pump's brake is engaged. There is no periodic sampler.
+> `validation/check_sample_now.py` checks this against mock bread and ezo
+> providers.
+
+### Turbidity
+
+`turbidity_enable` runs the turbidity motor (dcmt1 motor 1) in one burst every
+`turbidity_interval_s`, from the first tick it is enabled: PWM 255 for the
+first second, to break the motor free, then 128 until 18.5 s, then off. The
+burst's shape is fixed in the tree; only the interval is a parameter. The
+sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
+`bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
+The other three input pins are listed in the runtime config's
+`health.excluded_signals`, so their `QUALITY_UNKNOWN` does not mark dcmt1
+stale. `validation/check_turbidity.py` times one burst against the mock
+providers. Changing `turbidity_interval_s` while the sampler runs keeps the
+schedule's start, so the next burst can begin part-way in, at 128 without its
+first second at 255, or be cut short; change it with the sampler off, or let
+one burst pass. Each entry to AUTO starts a burst at once.
+
+### Impeller jams
+
+The impeller runs closed-loop speed on its encoder. A jam shows without any
+tree logic: the firmware's stall latch brakes the board and latches a fault,
+which reads in `bread0/dcmt0/faults` and the FAULT flag, and the impeller's
+speed (`motor1_value`) reads 0 while its encoder count (`motor1_position`)
+stops advancing. The heater turns off with it, and the tree's refused writes
+put the run in FAULT (see "Heater"). Leave AUTO, clear the fault with
+`clear_faults`, release the brakes, and enter AUTO again: the fresh tree drives
+the impeller at its first tick.
 
 > **Parameters are not persisted.** Every value above reverts to the default in
 > this table whenever the runtime restarts — including across an upgrade. A
@@ -424,14 +457,14 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 >
 > The *current* value of every parameter, and whether it is a default or an
 > operator value, is in `GET /v0/parameters`. While in AUTO, the behaviour tree
-> also logs the six numeric parameters it reads with `GetParameter`
-> (`impeller_pwm`, `dose1_pwm`, `dose2_pwm`, `sample_pwm`,
-> `heater_pad_setpoint_c`, `compensation_temp_c`) on every tick; parameters read
-> with `GetParameterBool` or `GetParameterInt64` are not logged:
+> also logs the five numeric parameters it reads with `GetParameter`
+> (`impeller_rpm`, `dose_pwm`, `sample_pwm`, `heater_pad_setpoint_c`,
+> `compensation_temp_c`) on every tick; parameters read with
+> `GetParameterBool` or `GetParameterInt64` are not logged:
 >
 > ```
 > journalctl -u anolis-runtime -f | grep GetParameterNode
-> # [GetParameterNode] Read parameter 'impeller_pwm' = 100
+> # [GetParameterNode] Read parameter 'impeller_rpm' = 60
 > ```
 >
 > At `tick_rate_hz: 2` that is twice a second. No `GetParameterNode` line is
@@ -441,7 +474,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 
 | Device       | Channel | Assignment                                     |
 | ------------ | ------- | ---------------------------------------------- |
-| dcmt0 (0x14) | motor1  | Sample pump: `sample_*` schedule and "Sample now" in automation |
-| dcmt0 (0x14) | motor2  | Impeller (stirring)                            |
-| dcmt1 (0x15) | motor1  | Dosing pump 1                                  |
-| dcmt1 (0x15) | motor2  | Dosing pump 2                                  |
+| dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 672 counts per output turn (`-DMOTOR1_CPR=672`) |
+| dcmt0 (0x14) | motor2  | Dose pump: `dose_*` schedule, open loop        |
+| dcmt1 (0x15) | motor1  | Turbidity motor: one burst per `turbidity_interval_s`, open loop |
+| dcmt1 (0x15) | motor2  | Sample pump: "Sample now" in automation, open loop |

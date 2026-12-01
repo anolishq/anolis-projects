@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""The turbidity sampler on dcmt1 motor 1 runs one fixed burst per interval:
+PWM 255 for the first second, then 128, off at 18.5 s.
+
+Runs the bioreactor-v1 automation config and behavior tree on a local
+anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
+mode, as check_invalid_dose_schedule.py does, with the runtime polling every
+200 ms so the burst's steps can be timed, then:
+
+1. with the impeller running, enables the turbidity sampler at a 60 s
+   interval and records dcmt1 motor 1 through the first burst;
+2. expects 255 first, then 128, then 0, with 128 reached within 2 s of the
+   start and 0 between 17.5 s and 20 s after it (the 2 Hz tick and the poll
+   each add up to a step's worth of delay);
+3. expects no second burst before the interval, and the sample pump
+   (motor 2) at 0 throughout;
+4. disables it mid-burst and expects motor 1 at 0.
+
+Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
+
+Usage:
+  check_turbidity.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
+
+Exit status: 0 if every check passes, 1 if one fails, 2 on a setup error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+from check_invalid_dose_schedule import TREE, Api, eventually, stays, write_configs
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--runtime", required=True, help="anolis-runtime binary, built with automation")
+    parser.add_argument("--bread", required=True, help="anolis-provider-bread binary")
+    parser.add_argument("--ezo", required=True, help="anolis-provider-ezo binary")
+    parser.add_argument("--port", type=int, default=18492)
+    parser.add_argument("--tree", type=pathlib.Path, default=TREE, help="behavior tree to run (default: this project's)")
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="bioreactor-turbidity-check-") as tmp:
+        workdir = pathlib.Path(tmp)
+        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree, poll_ms=200)
+        log = (workdir / "runtime.log").open("w")
+        proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
+        api = Api(args.port)
+        motor1 = lambda: api.motor("dcmt1", "motor1_value")  # noqa: E731
+        motor2 = lambda: api.motor("dcmt1", "motor2_value")  # noqa: E731
+        try:
+            if not eventually("the runtime answers", lambda: api.get("/v0/runtime/status")["status"]["code"] == "OK", 30):
+                return 2
+            for name, value in [
+                ("impeller_enable", True),
+                ("impeller_rpm", 60),
+                ("turbidity_enable", False),
+                ("turbidity_interval_s", 60),
+                ("command_keepalive_s", 2),
+                ("command_min_spacing_ms", 200),
+            ]:
+                api.set_param(name, value)
+            api.post("/v0/mode", {"mode": "MANUAL"})
+            api.post("/v0/mode", {"mode": "AUTO"})
+            if not eventually("the impeller runs (dcmt0 motor 1 at 60)", lambda: api.motor("dcmt0", "motor1_value") == 60, 15):
+                return 2
+            ok = stays("disabled: the turbidity motor stays off", lambda: motor1() == 0, 3)
+
+            api.set_param("turbidity_enable", True)
+            t0 = time.monotonic()
+            samples: list[tuple[float, int, int]] = []
+            while time.monotonic() - t0 < 30:
+                samples.append((time.monotonic() - t0, motor1(), motor2()))
+                time.sleep(0.1)
+
+            steps: list[tuple[float, int]] = []
+            for t, pwm, _ in samples:
+                if not steps or steps[-1][1] != pwm:
+                    steps.append((t, pwm))
+            print("INFO steps: " + ", ".join(f"{t:.1f}s={pwm}" for t, pwm in steps))
+            values = [pwm for _, pwm in steps]
+            if values[:1] == [0]:
+                values, steps = values[1:], steps[1:]
+            shape = values == [255, 128, 0]
+            print(f"{'PASS' if shape else 'FAIL'} one burst: 255, then 128, then 0 ({values})")
+            ok &= shape
+            if shape:
+                start, half, end = steps[0][0], steps[1][0], steps[2][0]
+                timed = half - start <= 2.0 and 17.5 <= end - start <= 20.0
+                print(
+                    f"{'PASS' if timed else 'FAIL'} 128 after {half - start:.1f} s (<= 2), "
+                    f"0 after {end - start:.1f} s (17.5-20)"
+                )
+                ok &= timed
+            pump_off = all(m2 == 0 for _, _, m2 in samples)
+            print(f"{'PASS' if pump_off else 'FAIL'} the sample pump (motor 2) stays at 0")
+            ok &= pump_off
+
+            ok &= stays("no second burst before the interval", lambda: motor1() == 0, 5)
+            ok &= eventually("the next burst starts at the interval", lambda: motor1() == 255 or motor1() == 128, 35)
+            api.set_param("turbidity_enable", False)
+            ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
+            return 0 if ok else 1
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            log.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

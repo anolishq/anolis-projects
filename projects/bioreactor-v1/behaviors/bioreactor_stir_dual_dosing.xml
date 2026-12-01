@@ -1,15 +1,24 @@
 <?xml version="1.0"?>
 <root BTCPP_format="4">
   <!--
-    Bioreactor stir + dual dosing automation:
-    - Maintain impeller command (dcmt0 motor2)
-    - Run a periodic sampler on dcmt0 motor1, scheduled as the doses are,
-      and one sample per "Sample now" request on the same pump
-    - Run two independent dosing schedules on dcmt1 (motor1=dose1, motor2=dose2)
-    - Emit set_open_loop only on command change or keepalive
-    - Hold the heater (rlht0) at a pad setpoint, or off, re-sending its
-      settings on change or keepalive
+    Bioreactor run 1 (anolis-provider-bread 0.15.0, DCMT module major 5:
+    one control mode per motor):
+    - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
+      (its encoder is on port 1); motor 2: the dosing pump, open loop, on
+      its schedule
+    - dcmt1 motor 1: the turbidity sampler motor, one fixed burst every
+      turbidity_interval_s; motor 2: the sample pump, one pulse per
+      "Sample now" request
+    - Hold the heater (rlht0) at a pad setpoint, or off, while the impeller
+      stirs
     - Set the pH and DO temperature compensation
+    Each device's commands are sent on change or keepalive, and a send that
+    fails is sent again (`sent`, anolis 0.18.0).
+
+    A jam of the impeller shows without logic here: in closed speed the
+    firmware's stall latch brakes the board and sets a fault, which the
+    faults signal and the motor's speed (motor1_value) and encoder count
+    (motor1_position) show in telemetry (docs/runbook.md).
 
     All machine semantics live in config/BT assets; core runtime remains provider-agnostic.
   -->
@@ -17,27 +26,19 @@
     <ReactiveSequence name="stir_dual_dosing_control_loop">
       <!-- Runtime-tunable parameters -->
       <GetParameterBool param="impeller_enable" value="{impeller_enable}"/>
-      <GetParameter param="impeller_pwm" value="{impeller_pwm}"/>
+      <GetParameter param="impeller_rpm" value="{impeller_rpm}"/>
 
-      <GetParameterBool param="dose1_enable" value="{dose1_enable}"/>
-      <GetParameter param="dose1_pwm" value="{dose1_pwm}"/>
-      <GetParameterInt64 param="dose1_startup_delay_s" value="{dose1_startup_delay_s}"/>
-      <GetParameterInt64 param="dose1_interval_s" value="{dose1_interval_s}"/>
-      <GetParameterInt64 param="dose1_pulse_s" value="{dose1_pulse_s}"/>
-      <GetParameterInt64 param="dose1_max_pulses_per_hour" value="{dose1_max_pulses_per_hour}"/>
+      <GetParameterBool param="dose_enable" value="{dose_enable}"/>
+      <GetParameter param="dose_pwm" value="{dose_pwm}"/>
+      <GetParameterInt64 param="dose_startup_delay_s" value="{dose_startup_delay_s}"/>
+      <GetParameterInt64 param="dose_interval_s" value="{dose_interval_s}"/>
+      <GetParameterInt64 param="dose_pulse_s" value="{dose_pulse_s}"/>
+      <GetParameterInt64 param="dose_max_pulses_per_hour" value="{dose_max_pulses_per_hour}"/>
 
-      <GetParameterBool param="dose2_enable" value="{dose2_enable}"/>
-      <GetParameter param="dose2_pwm" value="{dose2_pwm}"/>
-      <GetParameterInt64 param="dose2_startup_delay_s" value="{dose2_startup_delay_s}"/>
-      <GetParameterInt64 param="dose2_interval_s" value="{dose2_interval_s}"/>
-      <GetParameterInt64 param="dose2_pulse_s" value="{dose2_pulse_s}"/>
-      <GetParameterInt64 param="dose2_max_pulses_per_hour" value="{dose2_max_pulses_per_hour}"/>
+      <GetParameterBool param="turbidity_enable" value="{turbidity_enable}"/>
+      <GetParameterInt64 param="turbidity_interval_s" value="{turbidity_interval_s}"/>
 
-      <GetParameterBool param="sample_enable" value="{sample_enable}"/>
       <GetParameter param="sample_pwm" value="{sample_pwm}"/>
-      <GetParameterInt64 param="sample_startup_delay_s" value="{sample_startup_delay_s}"/>
-      <GetParameterInt64 param="sample_interval_s" value="{sample_interval_s}"/>
-      <GetParameterInt64 param="sample_pulse_s" value="{sample_pulse_s}"/>
       <GetParameterInt64 param="sample_requests" value="{sample_requests}"/>
       <GetParameterInt64 param="sample_request_delay_s" value="{sample_request_delay_s}"/>
       <GetParameterInt64 param="sample_request_pulse_s" value="{sample_request_pulse_s}"/>
@@ -50,121 +51,122 @@
       <GetParameterInt64 param="command_min_spacing_ms" value="{command_min_spacing_ms}"/>
 
       <!--
-        Independent dosing schedulers. A schedule the window refuses (a pulse
-        not shorter than its interval) fails it, even with the channel
-        disabled; the second, disabled window then turns that channel off, so
-        the motor writes below still run (anolishq/anolis-projects#103).
+        The dosing schedule. A schedule the window refuses (a pulse not
+        shorter than its interval) fails it, even with dosing disabled; the
+        second, disabled window then turns the pump off, so the motor writes
+        below still run (anolishq/anolis-projects#103).
       -->
-      <Fallback name="dose1_schedule_or_off">
-        <PeriodicPulseWindow enabled="{dose1_enable}" startup_delay_s="{dose1_startup_delay_s}" interval_s="{dose1_interval_s}" pulse_s="{dose1_pulse_s}" max_pulses_per_hour="{dose1_max_pulses_per_hour}" active="{dose1_active}" pulse_index="{dose1_pulse_index}" elapsed_ms="{dose1_elapsed_ms}"/>
-        <PeriodicPulseWindow enabled="false" active="{dose1_active}" pulse_index="{dose1_pulse_index}" elapsed_ms="{dose1_elapsed_ms}"/>
-      </Fallback>
-      <Fallback name="dose2_schedule_or_off">
-        <PeriodicPulseWindow enabled="{dose2_enable}" startup_delay_s="{dose2_startup_delay_s}" interval_s="{dose2_interval_s}" pulse_s="{dose2_pulse_s}" max_pulses_per_hour="{dose2_max_pulses_per_hour}" active="{dose2_active}" pulse_index="{dose2_pulse_index}" elapsed_ms="{dose2_elapsed_ms}"/>
-        <PeriodicPulseWindow enabled="false" active="{dose2_active}" pulse_index="{dose2_pulse_index}" elapsed_ms="{dose2_elapsed_ms}"/>
-      </Fallback>
-
-      <!-- The sampler, scheduled as the doses are, with no rate cap (#127). -->
-      <Fallback name="sample_schedule_or_off">
-        <PeriodicPulseWindow enabled="{sample_enable}" startup_delay_s="{sample_startup_delay_s}" interval_s="{sample_interval_s}" pulse_s="{sample_pulse_s}" active="{sample_active}" pulse_index="{sample_pulse_index}" elapsed_ms="{sample_elapsed_ms}"/>
-        <PeriodicPulseWindow enabled="false" active="{sample_active}" pulse_index="{sample_pulse_index}" elapsed_ms="{sample_elapsed_ms}"/>
+      <Fallback name="dose_schedule_or_off">
+        <PeriodicPulseWindow enabled="{dose_enable}" startup_delay_s="{dose_startup_delay_s}" interval_s="{dose_interval_s}" pulse_s="{dose_pulse_s}" max_pulses_per_hour="{dose_max_pulses_per_hour}" active="{dose_active}" pulse_index="{dose_pulse_index}" elapsed_ms="{dose_elapsed_ms}"/>
+        <PeriodicPulseWindow enabled="false" active="{dose_active}" pulse_index="{dose_pulse_index}" elapsed_ms="{dose_elapsed_ms}"/>
       </Fallback>
 
       <!--
-        On demand: one pulse per increase of sample_requests, the operator
-        panel's "Sample now". Presses while one is pending or running add
-        nothing (max_queued 1). Invalid inputs fail the node with active
-        false; AlwaysSuccess keeps the tree running and the pump off.
+        The impeller runs while impeller_enable is on at a speed above 0: in
+        closed-loop speed on motor 1. Otherwise motor 1 is in open loop at 0.
+      -->
+      <Fallback name="impeller_on_or_off">
+        <Sequence>
+          <CheckBool value="{impeller_enable}" expected="true"/>
+          <ScriptCondition code="impeller_rpm &gt; 0"/>
+          <Script code="impeller_on := true"/>
+        </Sequence>
+        <Script code="impeller_on := false"/>
+      </Fallback>
+      <Fallback name="dose_pump_pwm">
+        <Sequence>
+          <CheckBool value="{dose_active}" expected="true"/>
+          <Script code="dose_motor_pwm := dose_pwm"/>
+        </Sequence>
+        <Script code="dose_motor_pwm := 0"/>
+      </Fallback>
+
+      <BuildArgsJson arg1_name="impeller_on" arg1_type="bool" arg1_bool="{impeller_on}" arg2_name="impeller_rpm" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="dose_pwm" arg3_type="int64" arg3_num="{dose_motor_pwm}" json="{dcmt0_key}"/>
+      <EmitOnChangeOrInterval key="{dcmt0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt0_sent}" emit="{dcmt0_emit}" reason="{dcmt0_emit_reason}"/>
+
+      <!--
+        dcmt0, each emit, stopping at the first failure; `sent` is the last
+        call, so a failure anywhere sends the whole set again. The modes go
+        first: SET_OPEN_LOOP refuses a nonzero PWM for a motor in a closed
+        loop, so motor 1 always gets 0 there.
+        Stirring: motor 1 in closed speed at impeller_rpm, motor 2 open loop.
+        Not stirring: both open loop, motor 1 at 0.
+      -->
+      <Fallback name="write_dcmt0_if_emit">
+        <Sequence name="dcmt0_stirring">
+          <CheckBool value="{dcmt0_emit}" expected="true"/>
+          <CheckBool value="{impeller_on}" expected="true"/>
+          <BuildArgsJson arg1_name="motor1_mode" arg1_type="string" arg1_str="closed_speed" arg2_name="motor2_mode" arg2_type="string" arg2_str="open_loop" json="{dcmt0_mode_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_motor_modes" args="{dcmt0_mode_args}" reason="{dcmt0_emit_reason}"/>
+          <BuildArgsJson arg1_name="loop" arg1_type="string" arg1_str="speed" arg2_name="motor1_target" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="motor2_target" arg3_type="int64" arg3_num="0" json="{dcmt0_setpoint_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_setpoint" args="{dcmt0_setpoint_args}" reason="{dcmt0_emit_reason}"/>
+          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_open_loop_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
+        </Sequence>
+        <Sequence name="dcmt0_not_stirring">
+          <CheckBool value="{dcmt0_emit}" expected="true"/>
+          <CheckBool value="{impeller_on}" expected="false"/>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{dcmt0_off_mode_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_mode" args="{dcmt0_off_mode_args}" reason="{dcmt0_emit_reason}"/>
+          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_off_open_loop_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_off_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+
+      <!--
+        The turbidity sampler on dcmt1 motor 1: one burst every
+        turbidity_interval_s, starting at the first enabled tick. The burst's
+        shape is fixed: PWM 255 for the first second, to break the motor
+        free, then 128 until 18.5 s. The window's pulse is 19 s (it takes
+        whole seconds); the offset into it, from pulse_index and elapsed_ms
+        with no startup delay or rate cap, ends the burst at 18.5 s.
+      -->
+      <Fallback name="turbidity_schedule_or_off">
+        <PeriodicPulseWindow enabled="{turbidity_enable}" startup_delay_s="0" interval_s="{turbidity_interval_s}" pulse_s="19" active="{turbidity_active}" pulse_index="{turbidity_pulse_index}" elapsed_ms="{turbidity_elapsed_ms}"/>
+        <PeriodicPulseWindow enabled="false" active="{turbidity_active}" pulse_index="{turbidity_pulse_index}" elapsed_ms="{turbidity_elapsed_ms}"/>
+      </Fallback>
+      <Fallback name="turbidity_burst_pwm">
+        <Sequence>
+          <CheckBool value="{turbidity_active}" expected="true"/>
+          <Script code="turbidity_offset_ms := turbidity_elapsed_ms - turbidity_pulse_index * turbidity_interval_s * 1000"/>
+          <ScriptCondition code="turbidity_offset_ms &lt; 1000"/>
+          <Script code="turbidity_pwm := 255"/>
+        </Sequence>
+        <Sequence>
+          <CheckBool value="{turbidity_active}" expected="true"/>
+          <ScriptCondition code="turbidity_offset_ms &lt; 18500"/>
+          <Script code="turbidity_pwm := 128"/>
+        </Sequence>
+        <Script code="turbidity_pwm := 0"/>
+      </Fallback>
+
+      <!--
+        The sample pump on dcmt1 motor 2: one pulse per increase of
+        sample_requests, the operator panel's "Sample now". Presses while one
+        is pending or running add nothing (max_queued 1). Invalid inputs fail
+        the node with active false; AlwaysSuccess keeps the tree running and
+        the pump off.
       -->
       <Fallback name="sample_request_or_off">
-        <RequestedPulseWindow request="{sample_requests}" delay_s="{sample_request_delay_s}" pulse_s="{sample_request_pulse_s}" max_queued="1" active="{sample_request_active}" queued="{sample_request_queued}"/>
+        <RequestedPulseWindow request="{sample_requests}" delay_s="{sample_request_delay_s}" pulse_s="{sample_request_pulse_s}" max_queued="1" active="{sample_active}" queued="{sample_queued}"/>
         <AlwaysSuccess/>
       </Fallback>
-
-      <!--
-        dcmt0: sample pump on motor 1, impeller on motor 2. The pump runs at
-        sample_pwm while either window is active, the periodic one or the
-        requested one, and is off only while both are off: neither turns off
-        a pulse the other started.
-      -->
-      <Fallback name="compose_dcmt0_open_loop_args">
+      <Fallback name="sample_pump_pwm">
         <Sequence>
           <CheckBool value="{sample_active}" expected="true"/>
-          <CheckBool value="{impeller_enable}" expected="true"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{sample_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{impeller_pwm}" json="{dcmt0_open_loop_args}"/>
+          <Script code="sample_motor_pwm := sample_pwm"/>
         </Sequence>
-        <Sequence>
-          <CheckBool value="{sample_active}" expected="true"/>
-          <CheckBool value="{impeller_enable}" expected="false"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{sample_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="0" json="{dcmt0_open_loop_args}"/>
-        </Sequence>
-        <Sequence>
-          <CheckBool value="{sample_request_active}" expected="true"/>
-          <CheckBool value="{impeller_enable}" expected="true"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{sample_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{impeller_pwm}" json="{dcmt0_open_loop_args}"/>
-        </Sequence>
-        <Sequence>
-          <CheckBool value="{sample_request_active}" expected="true"/>
-          <CheckBool value="{impeller_enable}" expected="false"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{sample_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="0" json="{dcmt0_open_loop_args}"/>
-        </Sequence>
-        <Sequence>
-          <CheckBool value="{sample_active}" expected="false"/>
-          <CheckBool value="{sample_request_active}" expected="false"/>
-          <CheckBool value="{impeller_enable}" expected="true"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{impeller_pwm}" json="{dcmt0_open_loop_args}"/>
-        </Sequence>
-        <Sequence>
-          <CheckBool value="{sample_active}" expected="false"/>
-          <CheckBool value="{sample_request_active}" expected="false"/>
-          <CheckBool value="{impeller_enable}" expected="false"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="0" json="{dcmt0_open_loop_args}"/>
-        </Sequence>
+        <Script code="sample_motor_pwm := 0"/>
       </Fallback>
 
-      <EmitOnChangeOrInterval key="{dcmt0_open_loop_args}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" emit="{dcmt0_emit}" reason="{dcmt0_emit_reason}"/>
-
-      <Fallback name="write_dcmt0_if_emit">
-        <Sequence>
-          <CheckBool value="{dcmt0_emit}" expected="true"/>
-          <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_write_ok}" error="{dcmt0_write_error}"/>
-        </Sequence>
-        <AlwaysSuccess/>
-      </Fallback>
-
-      <!-- dcmt1: dual independent dosing channels -->
-      <Fallback name="compose_dcmt1_open_loop_args">
-        <Sequence>
-          <CheckBool value="{dose1_active}" expected="true"/>
-          <CheckBool value="{dose2_active}" expected="true"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{dose1_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose2_pwm}" json="{dcmt1_open_loop_args}"/>
-        </Sequence>
-
-        <Sequence>
-          <CheckBool value="{dose1_active}" expected="true"/>
-          <CheckBool value="{dose2_active}" expected="false"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{dose1_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="0" json="{dcmt1_open_loop_args}"/>
-        </Sequence>
-
-        <Sequence>
-          <CheckBool value="{dose1_active}" expected="false"/>
-          <CheckBool value="{dose2_active}" expected="true"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose2_pwm}" json="{dcmt1_open_loop_args}"/>
-        </Sequence>
-
-        <Sequence>
-          <CheckBool value="{dose1_active}" expected="false"/>
-          <CheckBool value="{dose2_active}" expected="false"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="0" json="{dcmt1_open_loop_args}"/>
-        </Sequence>
-      </Fallback>
-
-      <EmitOnChangeOrInterval key="{dcmt1_open_loop_args}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" emit="{dcmt1_emit}" reason="{dcmt1_emit_reason}"/>
+      <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{turbidity_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{sample_motor_pwm}" json="{dcmt1_open_loop_args}"/>
+      <EmitOnChangeOrInterval key="{dcmt1_open_loop_args}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt1_sent}" emit="{dcmt1_emit}" reason="{dcmt1_emit_reason}"/>
 
       <Fallback name="write_dcmt1_if_emit">
         <Sequence>
           <CheckBool value="{dcmt1_emit}" expected="true"/>
-          <CallDevice device_handle="bread0/dcmt1" function_name="set_open_loop" args="{dcmt1_open_loop_args}" reason="{dcmt1_emit_reason}" success="{dcmt1_write_ok}" error="{dcmt1_write_error}"/>
+          <CallDevice device_handle="bread0/dcmt1" function_name="set_open_loop" args="{dcmt1_open_loop_args}" reason="{dcmt1_emit_reason}" success="{dcmt1_sent}"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>
@@ -176,31 +178,27 @@
         every emit, including the keepalive, sends all five. A slice that lost
         power is not set up again by the keepalive: the runtime refuses
         automation calls to a device that came back until AUTO is entered
-        again. The emit state survives re-entering AUTO, so the next keepalive
-        then sends all five: at once if the last send was command_keepalive_s
-        or more ago, otherwise when that has passed. Sending the same
-        values again changes nothing on the slice: Slice_RLHT applies a mode
-        or gains only when they differ from what it holds.
+        again, and each entry to AUTO starts the tree afresh (anolis 0.18.0),
+        so its first tick sends all five. Sending the same values again
+        changes nothing on the slice: Slice_RLHT applies a mode or gains only
+        when they differ from what it holds.
 
         On: in this order, stopping at the first failure, so the loop is
         never closed with the wrong thermocouple or gains. tc_select 2 / 1:
         channel 1 follows TC2; not 2 / 2, which firmware may come to refuse
-        (feastorg/Slice_RLHT#52). The 10 s period saves the relay.
+        (feastorg/Slice_RLHT#52). The 10 s period saves the relay. The gains
+        are kp 25.5 and ki 1.0, sent x1000 (bread 0.14.0).
 
         Off: the three calls of the safe state, each sent even if another
-        fails.
+        fails; `sent` is all three.
 
         The heater runs only while the impeller stirs (#165): heater_enable,
-        the impeller on at a PWM above 0, and dcmt0's motor 2 read with its
-        brake released and its applied value above 0, both with quality OK.
-        Unstirred, the vessel stratifies and the pad runs hotter for the
-        same heat (docs/runbook.md). A watchdog trip, an e-stop hold or a
-        fault engages that brake, and a write to dcmt0 fails only at its next
-        keepalive, so the readings are what turn the heater off within a
-        tick. The value is needed as well as the brake: on the reference rig
-        on 2026-11-16 the value read 0 while braked, and after the brake was
-        released it stayed 0 until the next write to dcmt0, since the
-        firmware does not resume a motor on release. The quality is compared
+        the impeller on, and dcmt0's motor 1 read with its brake released and
+        its speed above 0, both with quality OK. Unstirred, the vessel
+        stratifies and the pad runs hotter for the same heat
+        (docs/runbook.md). A watchdog trip, an e-stop hold or a fault engages
+        that brake, and the firmware keeps the motor's mode, so the readings
+        are what turn the heater off within a tick. The quality is compared
         here rather than with CheckQuality, which logs every mismatch at
         INFO, twice a second while the bus is dark. heater_on is in the emit
         key, so the change sends the off calls at once.
@@ -208,18 +206,17 @@
       <Fallback name="heater_on_while_stirring">
         <Sequence>
           <CheckBool value="{heater_enable}" expected="true"/>
-          <CheckBool value="{impeller_enable}" expected="true"/>
-          <ScriptCondition code="impeller_pwm &gt; 0"/>
-          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor2_brake" value="{impeller_brake}" quality="{impeller_brake_quality}"/>
+          <CheckBool value="{impeller_on}" expected="true"/>
+          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor1_brake" value="{impeller_brake}" quality="{impeller_brake_quality}"/>
           <ScriptCondition code="impeller_brake == 0 &amp;&amp; impeller_brake_quality == 'OK'"/>
-          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor2_value" value="{impeller_value}" quality="{impeller_value_quality}"/>
-          <ScriptCondition code="impeller_value &gt; 0 &amp;&amp; impeller_value_quality == 'OK'"/>
+          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor1_value" value="{impeller_speed}" quality="{impeller_speed_quality}"/>
+          <ScriptCondition code="impeller_speed &gt; 0 &amp;&amp; impeller_speed_quality == 'OK'"/>
           <Script code="heater_on := true"/>
         </Sequence>
         <Script code="heater_on := false"/>
       </Fallback>
       <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_setpoint_c}" json="{rlht0_key}"/>
-      <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
+      <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht0_sent}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
 
       <Fallback name="write_rlht0_if_emit">
         <Sequence name="heater_on">
@@ -229,51 +226,51 @@
           <CallDevice device_handle="bread0/rlht0" function_name="set_periods_ms" args="{rlht0_periods_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="channel1_thermocouple" arg1_type="int64" arg1_num="2" arg2_name="channel2_thermocouple" arg2_type="int64" arg2_num="1" json="{rlht0_tc_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_tc_select" args="{rlht0_tc_args}" reason="{rlht0_emit_reason}"/>
-          <BuildArgsJson arg1_name="kp1_x10" arg1_type="int64" arg1_num="255" arg2_name="ki1_x10" arg2_type="int64" arg2_num="10" arg3_name="kd1_x10" arg3_type="int64" arg3_num="0" arg4_name="kp2_x10" arg4_type="int64" arg4_num="0" arg5_name="ki2_x10" arg5_type="int64" arg5_num="0" arg6_name="kd2_x10" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
-          <CallDevice device_handle="bread0/rlht0" function_name="set_pid_x10" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="kp1_x1000" arg1_type="int64" arg1_num="25500" arg2_name="ki1_x1000" arg2_type="int64" arg2_num="1000" arg3_name="kd1_x1000" arg3_type="int64" arg3_num="0" arg4_name="kp2_x1000" arg4_type="int64" arg4_num="0" arg5_name="ki2_x1000" arg5_type="int64" arg5_num="0" arg6_name="kd2_x1000" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_pid_x1000" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht0_mode_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_mode_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="{heater_pad_setpoint_c}" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_setpoints_args}"/>
-          <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_setpoints_args}" reason="{rlht0_emit_reason}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_setpoints_args}" reason="{rlht0_emit_reason}" success="{rlht0_sent}"/>
         </Sequence>
         <Sequence name="heater_off">
           <CheckBool value="{rlht0_emit}" expected="true"/>
           <CheckBool value="{heater_on}" expected="false"/>
           <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="0" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_off_setpoints_args}"/>
           <ForceSuccess>
-            <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_off_setpoints_args}" reason="{rlht0_emit_reason}"/>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_off_setpoints_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_setpoints_ok}"/>
           </ForceSuccess>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{rlht0_off_mode_args}"/>
           <ForceSuccess>
-            <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_off_mode_args}" reason="{rlht0_emit_reason}"/>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_off_mode_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_mode_ok}"/>
           </ForceSuccess>
           <BuildArgsJson arg1_name="duty1_pct" arg1_type="int64" arg1_num="0" arg2_name="duty2_pct" arg2_type="int64" arg2_num="0" json="{rlht0_off_duty_args}"/>
           <ForceSuccess>
-            <CallDevice device_handle="bread0/rlht0" function_name="set_open_duty_pct" args="{rlht0_off_duty_args}" reason="{rlht0_emit_reason}"/>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_open_duty_pct" args="{rlht0_off_duty_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_duty_ok}"/>
           </ForceSuccess>
+          <Script code="rlht0_sent := rlht0_off_setpoints_ok &amp;&amp; rlht0_off_mode_ok &amp;&amp; rlht0_off_duty_ok"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>
 
       <!--
-        pH and DO temperature compensation, set to compensation_temp_c on the
-        first entry to AUTO after the runtime starts and whenever it changes.
-        The emit state survives re-entering AUTO and there is no keepalive, so
-        a later entry to AUTO does not send it. The EZO provider
-        sends the values again itself when a probe loses power, and a call
-        that kept failing would put the run in FAULT.
+        pH and DO temperature compensation, set to compensation_temp_c on
+        each entry to AUTO and whenever it changes, with no keepalive. The
+        EZO provider sends the values again itself when a probe loses power.
+        `sent` is both calls, so a failed one is sent again.
       -->
       <BuildArgsJson arg1_name="temperature_c" arg1_type="double" arg1_num="{compensation_temp_c}" json="{compensation_args}"/>
-      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
+      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" sent="{compensation_sent}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
       <Fallback name="write_compensation_if_emit">
         <Sequence>
           <CheckBool value="{compensation_emit}" expected="true"/>
           <ForceSuccess>
-            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}"/>
+            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_ph_ok}"/>
           </ForceSuccess>
           <ForceSuccess>
-            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}"/>
+            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_do_ok}"/>
           </ForceSuccess>
+          <Script code="compensation_sent := compensation_ph_ok &amp;&amp; compensation_do_ok"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>

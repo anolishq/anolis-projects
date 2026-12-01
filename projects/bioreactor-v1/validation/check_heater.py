@@ -11,16 +11,18 @@ mode, then:
    is the one that shows the tree turning it off;
 2. turns the impeller and the heater on at a 58 C pad setpoint, and expects
    period 10000 ms,
-   thermocouple select 2 / 1 and gains 255 / 10 / 0 sent before the loop is
-   closed at 58 C, and rlht0 to read back channel 1 on thermocouple 2;
+   thermocouple select 2 / 1 and gains 25500 / 1000 / 0 (x1000) sent before
+   the loop is closed at 58 C, and rlht0 to read back channel 1 on
+   thermocouple 2;
 3. moves the pad setpoint and the compensation temperature, and expects
    both followed;
 4. leaves AUTO for MANUAL, and expects the heater left as it was;
 5. turns the heater off in AUTO, and expects it off;
-6. turns it back on, then turns the impeller off, then sets its PWM to 0,
+6. turns it back on, then turns the impeller off, then sets its speed to 0,
    and expects the heater off each time and back on after: the tree heats
-   only while the impeller stirs (#165). A braked impeller is the bench's
-   to check: the mock DCMT never reports a brake engaged;
+   only while the impeller (dcmt0 motor 1, closed speed) stirs (#165). A
+   braked impeller is the bench's to check: the mock DCMT never reports a
+   brake engaged;
 7. enters FAULT, and expects the heater off.
 
 The mock RLHT reads back mode, setpoints, relay state and thermocouple
@@ -226,7 +228,7 @@ def main() -> int:
                 logged(log, seen, [
                     r"bread0/rlht0 set_periods_ms\(period1_ms=10000, period2_ms=10000\) .*: OK",
                     r"bread0/rlht0 set_tc_select\(channel1_thermocouple=2, channel2_thermocouple=1\) .*: OK",
-                    r"bread0/rlht0 set_pid_x10\(kd1_x10=0, kd2_x10=0, ki1_x10=10, ki2_x10=0, kp1_x10=255, kp2_x10=0\) .*: OK",
+                    r"bread0/rlht0 set_pid_x1000\(kd1_x1000=0, kd2_x1000=0, ki1_x1000=1000, ki2_x1000=0, kp1_x1000=25500, kp2_x1000=0\) .*: OK",
                     r'bread0/rlht0 set_mode\(mode="closed_loop"\) .*: OK',
                     r"bread0/rlht0 set_setpoints\(setpoint1_c=58(\.0+)?, setpoint2_c=0(\.0+)?\) .*: OK",
                 ]),
@@ -268,10 +270,10 @@ def main() -> int:
             ok &= eventually("the impeller off turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
             api.set_param("impeller_enable", True)
             ok &= eventually("the impeller back on turns the heater back on", heater(api, "closed_loop", 50.0), 15)
-            api.set_param("impeller_pwm", 0)
-            ok &= eventually("an impeller PWM of 0 turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
-            api.set_param("impeller_pwm", 100)
-            ok &= eventually("an impeller PWM above 0 turns it back on", heater(api, "closed_loop", 50.0), 15)
+            api.set_param("impeller_rpm", 0)
+            ok &= eventually("an impeller speed of 0 turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
+            api.set_param("impeller_rpm", 60)
+            ok &= eventually("an impeller speed above 0 turns it back on", heater(api, "closed_loop", 50.0), 15)
             api.mode("FAULT")
             ok &= eventually("FAULT turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
 

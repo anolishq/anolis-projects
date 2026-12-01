@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Supervise an unattended heater run on rlht0, outside anolis's own logic.
 
-The gen1 RLHT firmware has no over-temperature or no-rise check, and the
-runtime has no signal thresholds, so nothing else stops a heater whose loop
-or thermocouple has gone wrong. This script polls the runtime every
+Current Slice_RLHT firmware latches over-temperature and sensor faults, but
+both judge the loop's own thermocouple, and run 1's build holds its no-rise
+check off (feastorg/Slice_RLHT#88). The runtime has no signal thresholds, so
+nothing else stops a heater whose loop thermocouple has come off the pad. This script polls the runtime every
 --period seconds, appends a CSV row, and sends the software e-stop
 (POST /v0/estop, whose safe-state hooks turn the heater off) when:
 

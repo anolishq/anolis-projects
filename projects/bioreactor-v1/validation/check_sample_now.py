@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
-"""On-demand sampling: each "Sample now" press runs the sample pump once,
-beside the periodic sampler, on dcmt0 motor 1.
+"""On-demand sampling: each "Sample now" press runs the sample pump once, on
+dcmt1 motor 2.
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
-anolis-runtime (0.9.0+, for RequestedPulseWindow), against
-anolis-provider-bread and anolis-provider-ezo in mock mode, as check_sampler.py
-does, then, with the impeller running and the periodic sampler off:
+anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
+mode, as check_invalid_dose_schedule.py does, then, with the impeller running
+and the turbidity sampler off:
 
 1. expects no pulse before any request;
-2. increases sample_requests, as the button does, and expects dcmt0 motor 1
-   at sample_pwm after sample_request_delay_s, motor 2 still at impeller_pwm;
-3. expects motor 1 back at 0 after sample_request_pulse_s, and no second
+2. increases sample_requests, as the button does, and expects dcmt1 motor 2
+   at sample_pwm after sample_request_delay_s, with dcmt1 motor 1 (the
+   turbidity motor) at 0 and the impeller still in closed speed;
+3. expects motor 2 back at 0 after sample_request_pulse_s, and no second
    pulse without a second request;
-4. presses three times at once and expects one pulse (max_queued 1);
-5. starts a long periodic pulse, presses during it, and expects motor 1 to
-   stay at sample_pwm after the requested pulse ends, until the periodic one
-   ends: either window on keeps the pump on, and neither turns it off.
+4. presses three times at once and expects one pulse (max_queued 1).
 
-Needs an anolis-runtime built with automation, and PyYAML.
+Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
 
 Usage:
   check_sample_now.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
@@ -35,8 +33,7 @@ import tempfile
 import time
 import urllib.error
 
-from check_invalid_dose_schedule import TREE, Api, eventually, write_configs
-from check_sampler import stays
+from check_invalid_dose_schedule import TREE, Api, eventually, stays, write_configs
 
 
 def main() -> int:
@@ -54,8 +51,9 @@ def main() -> int:
         log = (workdir / "runtime.log").open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)
-        motor1 = lambda: api.motor("dcmt0", "motor1_value")  # noqa: E731
-        motor2 = lambda: api.motor("dcmt0", "motor2_value")  # noqa: E731
+        pump = lambda: api.motor("dcmt1", "motor2_value")  # noqa: E731
+        turbidity = lambda: api.motor("dcmt1", "motor1_value")  # noqa: E731
+        impeller = lambda: api.mode("dcmt0", 1) == "closed_speed" and api.motor("dcmt0", "motor1_value") == 60  # noqa: E731
         requests = 0
 
         def press(times: int = 1) -> None:
@@ -71,8 +69,8 @@ def main() -> int:
             try:
                 for name, value in [
                     ("impeller_enable", True),
-                    ("impeller_pwm", 100),
-                    ("sample_enable", False),
+                    ("impeller_rpm", 60),
+                    ("turbidity_enable", False),
                     ("sample_pwm", 200),
                     ("sample_request_delay_s", 2),
                     ("sample_request_pulse_s", 3),
@@ -85,46 +83,28 @@ def main() -> int:
                 return 1
             api.post("/v0/mode", {"mode": "MANUAL"})
             api.post("/v0/mode", {"mode": "AUTO"})
-            if not eventually("the impeller runs (dcmt0 motor 2 at 100)", lambda: motor2() == 100, 15):
+            if not eventually("the impeller runs in closed speed at 60", impeller, 15):
                 print((workdir / "runtime.log").read_text()[-2000:])
                 return 2
 
-            ok = stays("no request: the sample pump stays off (motor 1 at 0)", lambda: motor1() == 0, 3)
+            ok = stays("no request: the sample pump stays off (dcmt1 motor 2 at 0)", lambda: pump() == 0, 3)
 
             t0 = time.monotonic()
             press()
             ok &= eventually(
-                "one request: the sample pump runs (motor 1 at 200, motor 2 at 100)",
-                lambda: motor1() == 200 and motor2() == 100,
+                "one request: the sample pump runs (dcmt1 motor 2 at 200, motor 1 at 0)",
+                lambda: pump() == 200 and turbidity() == 0,
                 10,
             )
             print(f"INFO on after {time.monotonic() - t0:.1f} s (sample_request_delay_s 2)")
-            ok &= eventually("and stops after its pulse (motor 1 at 0)", lambda: motor1() == 0, 10)
-            ok &= stays("no second pulse without a second request", lambda: motor1() == 0, 5)
+            ok &= eventually("the impeller is unchanged", impeller, 5)
+            ok &= eventually("and stops after its pulse (motor 2 at 0)", lambda: pump() == 0, 10)
+            ok &= stays("no second pulse without a second request", lambda: pump() == 0, 5)
 
             press(3)
-            ok &= eventually("three presses at once: the pump runs", lambda: motor1() == 200, 10)
-            ok &= eventually("and stops", lambda: motor1() == 0, 10)
-            ok &= stays("three presses at once run one pulse (max_queued 1)", lambda: motor1() == 0, 7)
-
-            api.set_param("sample_request_delay_s", 0)
-            api.set_param("sample_startup_delay_s", 0)
-            api.set_param("sample_interval_s", 60)
-            api.set_param("sample_pulse_s", 10)
-            api.set_param("sample_enable", True)
-            ok &= eventually("a periodic pulse runs the pump (motor 1 at 200)", lambda: motor1() == 200, 5)
-            press()
-            ok &= stays(
-                "a request during it, ending first, leaves the pump on (motor 1 at 200)",
-                lambda: motor1() == 200,
-                5,
-            )
-            ok &= eventually("the pump stops when the periodic pulse ends (motor 1 at 0)", lambda: motor1() == 0, 10)
-            api.set_param("sample_enable", False)
-
-            press()
-            ok &= eventually("with the periodic sampler off again, a request still runs the pump", lambda: motor1() == 200, 5)
-            ok &= eventually("and stops", lambda: motor1() == 0, 10)
+            ok &= eventually("three presses at once: the pump runs", lambda: pump() == 200, 10)
+            ok &= eventually("and stops", lambda: pump() == 0, 10)
+            ok &= stays("three presses at once run one pulse (max_queued 1)", lambda: pump() == 0, 7)
 
             mode = api.get("/v0/mode").get("mode")
             print(f"INFO mode at the end: {mode}")

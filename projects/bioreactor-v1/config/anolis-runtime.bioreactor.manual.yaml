@@ -134,5 +134,13 @@ safety:
           duty1_pct: 0
           duty2_pct: 0
 
+# dcmt1's port 1 terminal B carries the turbidity sensor (input_p1b). Its
+# build (gen1_nano_analog1) has no analog input on the other three pins, which
+# read QUALITY_UNKNOWN and would otherwise mark the device STALE.
+health:
+  excluded_signals:
+    - device_handle: bread0/dcmt1
+      signals: [input_p1a, input_p2a, input_p2b]
+
 logging:
   level: info
