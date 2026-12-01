@@ -341,7 +341,7 @@ brief, the happy path:
 ```bash
 # 1. disable behavior outputs while still in AUTO (tree zeroes on next tick):
 # (anolis_api from §4: the token goes to curl on stdin)
-for p in impeller_enable dose1_enable dose2_enable; do
+for p in impeller_enable dose_enable turbidity_enable; do
   anolis_api -X POST localhost:8080/v0/parameters -H 'content-type: application/json' -d "{\"name\":\"$p\",\"value\":false}"; done
 sleep 3
 # 2. AUTO → MANUAL — the safe-state hooks fire HERE and zero both DCMTs:

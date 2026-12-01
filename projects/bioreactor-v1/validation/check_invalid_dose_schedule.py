@@ -4,21 +4,22 @@ the bioreactor's motor writes (anolishq/anolis-projects#103).
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
-mode, then:
+mode, then, on dcmt0 (motor 1 the impeller in closed speed, motor 2 the dose
+pump):
 
-1. puts dose 1 mid-pulse with the impeller running;
-2. gives the disabled dose 2 an invalid schedule, and expects the impeller
-   still to turn off and on: a disabled channel cannot fail the tree;
-3. sets dose1_interval_s below dose1_pulse_s, and expects dcmt1 motor 1
-   (dose 1) to be commanded to 0;
-4. turns the impeller off, and expects dcmt0 motor 2 to be commanded to 0,
-   so the other writes still run;
-5. with dose 1 still invalid, starts dose 2 and expects dcmt1 motor 2 to run.
+1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
+   closed speed at impeller_rpm and motor 2 at dose_pwm;
+2. with dosing disabled, gives it an invalid schedule, and expects the
+   impeller still to turn off and on: a disabled schedule cannot fail the
+   tree;
+3. sets dose_interval_s below dose_pulse_s with dosing on, and expects the
+   dose pump commanded to 0 and the impeller still running;
+4. turns the impeller off, and expects motor 1 back in open loop at 0, so
+   the writes still run.
 
-What a motor was commanded is read back from the mock DCMT, whose GET_STATE
-follows its SETs in the release of anolis-provider-bread that carries
-anolishq/anolis-provider-bread#204.
-Needs an anolis-runtime built with automation, and PyYAML.
+What a motor was commanded is read back from the mock DCMT (bread 0.15.0),
+which reports a closed-loop motor at its setpoint.
+Needs an anolis-runtime built with automation (0.18.0, for `sent`), and PyYAML.
 
 Usage:
   check_invalid_dose_schedule.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
@@ -47,7 +48,9 @@ EZO_CONFIG = PROJECT / "config" / "provider-ezo.bioreactor.yaml"
 TREE = PROJECT / "behaviors" / "bioreactor_stir_dual_dosing.xml"
 
 
-def write_configs(workdir: pathlib.Path, bread: str, ezo: str, port: int, tree: pathlib.Path) -> pathlib.Path:
+def write_configs(
+    workdir: pathlib.Path, bread: str, ezo: str, port: int, tree: pathlib.Path, poll_ms: int | None = None
+) -> pathlib.Path:
     bread_doc = yaml.safe_load(BREAD_CONFIG.read_text(encoding="utf-8"))
     bread_doc["hardware"]["bus_path"] = "mock://bioreactor-dose-check"
     bread_doc["hardware"].pop("max_bus_hz", None)
@@ -85,6 +88,8 @@ def write_configs(workdir: pathlib.Path, bread: str, ezo: str, port: int, tree: 
         },
     ]
     doc["telemetry"] = {"enabled": False}
+    if poll_ms is not None:
+        doc["polling"]["interval_ms"] = poll_ms
     doc.pop("health", None)
     doc["automation"]["behavior_tree"] = str(tree.resolve())
     runtime_path = workdir / "runtime.yaml"
@@ -113,12 +118,20 @@ class Api:
     def set_param(self, name: str, value: object) -> None:
         self.post("/v0/parameters", {"name": name, "value": value})
 
-    def motor(self, device: str, signal: str) -> int | None:
+    def signal(self, device: str, signal: str) -> dict | None:
         state = self.get(f"/v0/state/bread0/{device}")
         for value in state.get("values", []):
             if value.get("signal_id") == signal:
-                return int(value["value"]["int64"])
+                return value["value"]
         return None
+
+    def motor(self, device: str, signal: str) -> int | None:
+        value = self.signal(device, signal)
+        return None if value is None else int(value["int64"])
+
+    def mode(self, device: str, motor: int) -> str | None:
+        value = self.signal(device, f"motor{motor}_mode")
+        return None if value is None else value["string"]
 
 
 def eventually(what: str, check, seconds: float) -> bool:
@@ -135,6 +148,18 @@ def eventually(what: str, check, seconds: float) -> bool:
         time.sleep(0.5)
     print(f"FAIL {what} (last: {last})")
     return False
+
+
+def stays(what: str, check, seconds: float) -> bool:
+    """`check` holds on every read for `seconds`."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if check() is not True:
+            print(f"FAIL {what}")
+            return False
+        time.sleep(0.5)
+    print(f"PASS {what}")
+    return True
 
 
 def main() -> int:
@@ -157,59 +182,48 @@ def main() -> int:
                 return 2
             for name, value in [
                 ("impeller_enable", True),
-                ("impeller_pwm", 100),
-                ("dose1_enable", True),
-                ("dose1_startup_delay_s", 0),
-                ("dose1_interval_s", 120),
-                ("dose1_pulse_s", 60),
+                ("impeller_rpm", 60),
+                ("dose_enable", True),
+                ("dose_startup_delay_s", 0),
+                ("dose_interval_s", 120),
+                ("dose_pulse_s", 60),
                 ("command_keepalive_s", 2),
             ]:
                 api.set_param(name, value)
             api.post("/v0/mode", {"mode": "MANUAL"})
             api.post("/v0/mode", {"mode": "AUTO"})
 
-            ok = eventually("dose 1 is mid-pulse (dcmt1 motor 1 at 240)", lambda: api.motor("dcmt1", "motor1_value") == 240, 15)
-            ok &= eventually("the impeller runs (dcmt0 motor 2 at 100)", lambda: api.motor("dcmt0", "motor2_value") == 100, 15)
+            impeller = lambda rpm: lambda: (  # noqa: E731
+                api.mode("dcmt0", 1) == "closed_speed" and api.motor("dcmt0", "motor1_value") == rpm
+            )
+            stopped = lambda: api.mode("dcmt0", 1) == "open_loop" and api.motor("dcmt0", "motor1_value") == 0  # noqa: E731
+            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 240)", lambda: api.motor("dcmt0", "motor2_value") == 240, 15)
+            ok &= eventually("the impeller runs in closed speed at 60", impeller(60), 15)
             if not ok:
                 return 2
 
-            # A disabled channel's schedule inputs cannot fail the tree.
-            api.set_param("dose2_interval_s", 2)  # below dose2_pulse_s = 5, on a disabled channel
+            # A disabled schedule's inputs cannot fail the tree.
+            api.set_param("dose_enable", False)
+            api.set_param("dose_interval_s", 3)  # below dose_pulse_s = 60, with dosing off
             api.set_param("impeller_enable", False)
             ok = eventually(
-                "with a disabled dose 2 scheduled invalidly, the impeller can be turned off (dcmt0 motor 2 at 0)",
-                lambda: api.motor("dcmt0", "motor2_value") == 0,
+                "with dosing off and scheduled invalidly, the impeller can be turned off (motor 1 open loop at 0)",
+                stopped,
                 10,
             )
-            api.set_param("dose2_interval_s", 900)
             api.set_param("impeller_enable", True)
-            ok &= eventually("the impeller runs again (dcmt0 motor 2 at 100)", lambda: api.motor("dcmt0", "motor2_value") == 100, 10)
+            ok &= eventually("the impeller runs again", impeller(60), 10)
 
-            # An invalid schedule on an enabled channel turns that channel off.
-            api.set_param("dose1_interval_s", 3)  # below dose1_pulse_s = 60
+            # An invalid schedule with dosing on turns the pump off.
+            api.set_param("dose_enable", True)
             ok &= eventually(
-                "with dose1_pulse_s > dose1_interval_s, dose 1 is commanded off (dcmt1 motor 1 at 0)",
-                lambda: api.motor("dcmt1", "motor1_value") == 0,
-                10,
-            )
-            api.set_param("impeller_enable", False)
-            ok &= eventually(
-                "the impeller can still be turned off (dcmt0 motor 2 at 0)",
+                "with dose_pulse_s > dose_interval_s, the dose pump is commanded off (dcmt0 motor 2 at 0)",
                 lambda: api.motor("dcmt0", "motor2_value") == 0,
                 10,
             )
-            for name, value in [
-                ("dose2_enable", True),
-                ("dose2_startup_delay_s", 0),
-                ("dose2_interval_s", 120),
-                ("dose2_pulse_s", 60),
-            ]:
-                api.set_param(name, value)
-            ok &= eventually(
-                "with dose 1 still invalid, dose 2 runs (dcmt1 motor 2 at 240)",
-                lambda: api.motor("dcmt1", "motor2_value") == 240,
-                10,
-            )
+            ok &= eventually("the impeller still runs", impeller(60), 10)
+            api.set_param("impeller_enable", False)
+            ok &= eventually("the impeller can still be turned off", stopped, 10)
             mode = api.get("/v0/mode").get("mode")
             print(f"INFO mode at the end: {mode}")
             return 0 if ok else 1

@@ -30,21 +30,24 @@ devices:
     command_watchdog_ms: 10000
   - id: dcmt0
     type: dcmt
-    label: Reactor Sampling + Stirring (ch1 sample, ch2 stir)
+    label: Reactor Stirring + Dosing (m1 impeller, m2 dose pump)
     address: 0x14
     # Firmware command watchdog (bread >=0.3.5 + DCMT firmware with
     # CMD_WATCHDOG caps): auto-brake if the bus goes silent this long.
     # The provider skips arming (with a warning) on older firmware.
     command_watchdog_ms: 5000
-    # This rig's DCMT motors have no encoders. bread >= 0.9.0 then leaves
-    # out the closed-loop modes, set_setpoint and PID tuning, which the
-    # firmware advertises either way. The project drives both DCMTs open
-    # loop only (set_open_loop, set_mode open_loop).
-    encoders: false
+    # The impeller's encoder is on port 1 (672 counts per turn). The
+    # gen1_nano_m1enc_speed build advertises the speed and position loops
+    # with DCMT_CAP_ENCODER_M1 only, so bread >= 0.15.0 offers motor 1 the
+    # closed loops and motor 1's encoder count (motor1_position), and motor 2
+    # open loop only. The tree runs motor 1 in closed speed.
+    encoders: true
   - id: dcmt1
     type: dcmt
-    label: Reactor Dual Dosing (ch1 dose1, ch2 dose2)
+    label: Reactor Turbidity + Sampling (m1 turbidity motor, m2 sample pump)
     address: 0x15
     command_watchdog_ms: 5000
-    # No encoders, as dcmt0.
+    # No encoders: the gen1_nano_analog1 build has port 1 as analog inputs
+    # (the turbidity sensor on terminal B, input_p1b) and port 2 unused. The
+    # project drives both motors open loop only.
     encoders: false

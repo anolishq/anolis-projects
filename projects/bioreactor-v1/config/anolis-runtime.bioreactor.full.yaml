@@ -81,105 +81,69 @@ automation:
   # would leave the outputs where its first tick set them.
   on_terminal: repeat
   parameters:
+    # The impeller, dcmt0 motor 1, in closed-loop speed (bread 0.15.0,
+    # per-motor modes). Deliberately not the top of the range: impeller_rpm is
+    # a continuous-duty setpoint with only impeller_enable in front of it, so
+    # whatever sits here is what a first run does. Confirm it on the bench
+    # before raising it.
     - name: impeller_enable
       type: bool
       default: false
-    # Deliberately not the top of the range. impeller_pwm is a continuous-duty
-    # setpoint with only impeller_enable in front of it. The dose pumps, too, are
-    # gated only by doseN_enable: doseN_max_pulses_per_hour: 0 means no rate cap,
-    # and an enabled pump runs its schedule. So enabling the impeller is the
-    # one obvious action after activating automation, and whatever sits here is
-    # what a first run does. 100 ran continuously through a full culture; raise
-    # it deliberately, not by default.
-    - name: impeller_pwm
+    - name: impeller_rpm
       type: int64
-      default: 100
+      default: 60
       min: 0
-      max: 255
-    - name: dose1_enable
+      max: 300
+    # The dosing pump, dcmt0 motor 2, open loop on its schedule.
+    # dose_max_pulses_per_hour 0 means no rate cap: an enabled pump runs its
+    # schedule.
+    - name: dose_enable
       type: bool
       default: false
-    - name: dose1_pwm
+    - name: dose_pwm
       type: int64
       default: 240
       min: 0
       max: 255
-    - name: dose1_startup_delay_s
+    - name: dose_startup_delay_s
       type: int64
       default: 60
       min: 0
       max: 3600
-    - name: dose1_interval_s
+    - name: dose_interval_s
       type: int64
       default: 900
       min: 1
       max: 86400
-    - name: dose1_pulse_s
+    - name: dose_pulse_s
       type: int64
       default: 5
       min: 1
       max: 3600
-    - name: dose1_max_pulses_per_hour
+    - name: dose_max_pulses_per_hour
       type: int64
       default: 0
       min: 0
       max: 3600
-    - name: dose2_enable
+    # The turbidity sampler, dcmt1 motor 1: one fixed 18.5 s burst (PWM 255
+    # for 1 s, then 128) every turbidity_interval_s, from the first enabled
+    # tick. The interval must stay longer than the 19 s window.
+    - name: turbidity_enable
       type: bool
       default: false
-    - name: dose2_pwm
-      type: int64
-      default: 240
-      min: 0
-      max: 255
-    - name: dose2_startup_delay_s
-      type: int64
-      default: 60
-      min: 0
-      max: 3600
-    - name: dose2_interval_s
+    - name: turbidity_interval_s
       type: int64
       default: 900
-      min: 1
+      min: 60
       max: 86400
-    - name: dose2_pulse_s
-      type: int64
-      default: 5
-      min: 1
-      max: 3600
-    - name: dose2_max_pulses_per_hour
-      type: int64
-      default: 0
-      min: 0
-      max: 3600
-    # The periodic sampler on dcmt0 channel 1 (anolishq/anolis-projects#127),
-    # scheduled as the doses are, without a rate cap.
-    - name: sample_enable
-      type: bool
-      default: false
+    # The sample pump, dcmt1 motor 2. Each increase of sample_requests
+    # ("Sample now") runs it once, sample_request_delay_s later, for
+    # sample_request_pulse_s.
     - name: sample_pwm
       type: int64
       default: 240
       min: 0
       max: 255
-    - name: sample_startup_delay_s
-      type: int64
-      default: 60
-      min: 0
-      max: 3600
-    - name: sample_interval_s
-      type: int64
-      default: 900
-      min: 1
-      max: 86400
-    - name: sample_pulse_s
-      type: int64
-      default: 5
-      min: 1
-      max: 3600
-    # On demand: each increase of sample_requests ("Sample now") runs the
-    # sample pump once, sample_request_delay_s later, for
-    # sample_request_pulse_s.
     - name: sample_requests
       type: int64
       default: 0
@@ -405,6 +369,14 @@ safety:
         args:
           duty1_pct: 0
           duty2_pct: 0
+
+# dcmt1's port 1 terminal B carries the turbidity sensor (input_p1b). Its
+# build (gen1_nano_analog1) has no analog input on the other three pins, which
+# read QUALITY_UNKNOWN and would otherwise mark the device STALE.
+health:
+  excluded_signals:
+    - device_handle: bread0/dcmt1
+      signals: [input_p1a, input_p2a, input_p2b]
 
 logging:
   level: info
