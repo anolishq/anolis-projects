@@ -389,7 +389,6 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `dose_max_pulses_per_hour`  | int64 | 0       | Rate cap for dosing (0 = unlimited)   |
 | `turbidity_enable`          | bool  | false   | Enable the turbidity sampler (dcmt1 motor 1) |
 | `turbidity_interval_s`      | int64 | 900     | Interval between turbidity bursts, 60–86400 s (see "Turbidity") |
-| `sample_pwm`                | int64 | 240     | Sample pump PWM (0–255), dcmt1 motor 2 |
 | `sample_requests`           | int64 | 0       | "Sample now" counter: each increase runs one sample pulse |
 | `sample_request_delay_s`    | int64 | 0       | Delay from a "Sample now" press to its pulse |
 | `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
@@ -410,7 +409,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 
 > **"Sample now" runs the sample pump once per press.** The operator panel's
 > button increases `sample_requests` by one; in AUTO the tree runs the pump
-> (dcmt1 motor 2) at `sample_pwm`, `sample_request_delay_s` after the press,
+> (dcmt1 motor 2) on at PWM 255, `sample_request_delay_s` after the press,
 > for `sample_request_pulse_s`. A press while a requested pulse is waiting or
 > running adds nothing (`max_queued` 1). The panel refuses a press outside
 > AUTO, since the tree reads presses only while it runs, and while the sample
@@ -423,7 +422,9 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 `turbidity_enable` runs the turbidity motor (dcmt1 motor 1) in one burst every
 `turbidity_interval_s`, from the first tick it is enabled: PWM 255 for the
 first second, to break the motor free, then 128 until 18.5 s, then off. The
-burst's shape is fixed in the tree; only the interval is a parameter. The
+motor needs about 50 % duty (PWM 128) or more to move, and only whines at 60,
+so do not lower the 128. The burst's shape is fixed in the tree; only the
+interval is a parameter. The
 sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 `bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
 The other three input pins are listed in the runtime config's
@@ -468,8 +469,8 @@ The dose pump (dcmt0 motor 2) runs on/off at PWM 255.
 >
 > The *current* value of every parameter, and whether it is a default or an
 > operator value, is in `GET /v0/parameters`. While in AUTO, the behaviour tree
-> also logs the four numeric parameters it reads with `GetParameter`
-> (`impeller_rpm`, `sample_pwm`, `heater_pad_setpoint_c`,
+> also logs the three numeric parameters it reads with `GetParameter`
+> (`impeller_rpm`, `heater_pad_setpoint_c`,
 > `compensation_temp_c`) on every tick; parameters read with
 > `GetParameterBool` or `GetParameterInt64` are not logged:
 >

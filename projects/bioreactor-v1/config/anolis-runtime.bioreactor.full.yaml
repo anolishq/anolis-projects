@@ -122,7 +122,8 @@ automation:
       max: 3600
     # The turbidity sampler, dcmt1 motor 1: one fixed 18.5 s burst (PWM 255
     # for 1 s, then 128) every turbidity_interval_s, from the first enabled
-    # tick. The interval must stay longer than the 19 s window.
+    # tick. The interval must stay longer than the 19 s window. The motor
+    # needs about 50 % duty (PWM 128) or more to move; at 60 it only whines.
     - name: turbidity_enable
       type: bool
       default: false
@@ -131,14 +132,9 @@ automation:
       default: 900
       min: 60
       max: 86400
-    # The sample pump, dcmt1 motor 2. Each increase of sample_requests
-    # ("Sample now") runs it once, sample_request_delay_s later, for
-    # sample_request_pulse_s.
-    - name: sample_pwm
-      type: int64
-      default: 240
-      min: 0
-      max: 255
+    # The sample pump, dcmt1 motor 2, on/off at PWM 255. Each increase of
+    # sample_requests ("Sample now") runs it once, sample_request_delay_s
+    # later, for sample_request_pulse_s.
     - name: sample_requests
       type: int64
       default: 0

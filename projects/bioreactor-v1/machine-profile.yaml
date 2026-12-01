@@ -86,7 +86,6 @@ operator:
         - { parameter: turbidity_interval_s, label: Every, unit: s }
     - group: Sampler
       items:
-        - { parameter: sample_pwm, label: Pump speed, unit: "/ 255" }
         - { parameter: sample_request_delay_s, label: Sample now after, unit: s }
         - { parameter: sample_request_pulse_s, label: Sample now for, unit: s }
   # "Sample now" runs the sample pump (dcmt1 motor 2) once per press

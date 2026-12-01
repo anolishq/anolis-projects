@@ -37,7 +37,6 @@
       <GetParameterBool param="turbidity_enable" value="{turbidity_enable}"/>
       <GetParameterInt64 param="turbidity_interval_s" value="{turbidity_interval_s}"/>
 
-      <GetParameter param="sample_pwm" value="{sample_pwm}"/>
       <GetParameterInt64 param="sample_requests" value="{sample_requests}"/>
       <GetParameterInt64 param="sample_request_delay_s" value="{sample_request_delay_s}"/>
       <GetParameterInt64 param="sample_request_pulse_s" value="{sample_request_pulse_s}"/>
@@ -124,7 +123,8 @@
         The turbidity sampler on dcmt1 motor 1: one burst every
         turbidity_interval_s, starting at the first enabled tick. The burst's
         shape is fixed: PWM 255 for the first second, to break the motor
-        free, then 128 until 18.5 s. The window's pulse is 19 s (it takes
+        free, then 128 until 18.5 s. The motor needs about 50 % duty (128) or
+        more to move (it only whines at 60), so 128 is the floor. The window's pulse is 19 s (it takes
         whole seconds); the offset into it, from pulse_index and elapsed_ms
         with no startup delay or rate cap, ends the burst at 18.5 s.
       -->
@@ -148,7 +148,7 @@
       </Fallback>
 
       <!--
-        The sample pump on dcmt1 motor 2: one pulse per increase of
+        The sample pump on dcmt1 motor 2, on/off at PWM 255: one pulse per increase of
         sample_requests, the operator panel's "Sample now". Presses while one
         is pending or running add nothing (max_queued 1). Invalid inputs fail
         the node with active false; AlwaysSuccess keeps the tree running and
@@ -161,7 +161,7 @@
       <Fallback name="sample_pump_pwm">
         <Sequence>
           <CheckBool value="{sample_active}" expected="true"/>
-          <Script code="sample_motor_pwm := sample_pwm"/>
+          <Script code="sample_motor_pwm := 255"/>
         </Sequence>
         <Script code="sample_motor_pwm := 0"/>
       </Fallback>

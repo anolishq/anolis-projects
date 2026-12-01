@@ -9,7 +9,7 @@ and the turbidity sampler off:
 
 1. expects no pulse before any request;
 2. increases sample_requests, as the button does, and expects dcmt1 motor 2
-   at sample_pwm after sample_request_delay_s, with dcmt1 motor 1 (the
+   at PWM 255 after sample_request_delay_s, with dcmt1 motor 1 (the
    turbidity motor) at 0 and the impeller still in closed speed;
 3. expects motor 2 back at 0 after sample_request_pulse_s, and no second
    pulse without a second request;
@@ -71,7 +71,6 @@ def main() -> int:
                     ("impeller_enable", True),
                     ("impeller_rpm", 60),
                     ("turbidity_enable", False),
-                    ("sample_pwm", 200),
                     ("sample_request_delay_s", 2),
                     ("sample_request_pulse_s", 3),
                     ("sample_requests", 0),
@@ -92,8 +91,8 @@ def main() -> int:
             t0 = time.monotonic()
             press()
             ok &= eventually(
-                "one request: the sample pump runs (dcmt1 motor 2 at 200, motor 1 at 0)",
-                lambda: pump() == 200 and turbidity() == 0,
+                "one request: the sample pump runs (dcmt1 motor 2 at 255, motor 1 at 0)",
+                lambda: pump() == 255 and turbidity() == 0,
                 10,
             )
             print(f"INFO on after {time.monotonic() - t0:.1f} s (sample_request_delay_s 2)")
@@ -102,7 +101,7 @@ def main() -> int:
             ok &= stays("no second pulse without a second request", lambda: pump() == 0, 5)
 
             press(3)
-            ok &= eventually("three presses at once: the pump runs", lambda: pump() == 200, 10)
+            ok &= eventually("three presses at once: the pump runs", lambda: pump() == 255, 10)
             ok &= eventually("and stops", lambda: pump() == 0, 10)
             ok &= stays("three presses at once run one pulse (max_queued 1)", lambda: pump() == 0, 7)
 
