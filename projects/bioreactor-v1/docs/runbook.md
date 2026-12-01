@@ -5,7 +5,7 @@
 | Slot   | Device | Type                                 | I²C address |
 | ------ | ------ | ------------------------------------ | ----------- |
 | bread0 | rlht0  | RLHT (relay heater; TC1 in the liquid, TC2 on the heater pad) | 0x13 |
-| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20 -DMOTOR1_CPR=672` | 0x14 |
+| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20` | 0x14 |
 | bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; sample pump m2): env `gen1_nano_analog1` | 0x15 |
 | ezo0   | ph0    | Atlas EZO-pH                         | 0x63        |
 | ezo0   | do0    | Atlas EZO-DO                         | 0x61        |
@@ -474,7 +474,7 @@ the impeller at its first tick.
 
 | Device       | Channel | Assignment                                     |
 | ------------ | ------- | ---------------------------------------------- |
-| dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 672 counts per output turn (`-DMOTOR1_CPR=672`) |
+| dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 848 counts per output turn (the firmware default) |
 | dcmt0 (0x14) | motor2  | Dose pump: `dose_*` schedule, open loop        |
 | dcmt1 (0x15) | motor1  | Turbidity motor: one burst per `turbidity_interval_s`, open loop |
 | dcmt1 (0x15) | motor2  | Sample pump: "Sample now" in automation, open loop |

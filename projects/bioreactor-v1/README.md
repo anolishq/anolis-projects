@@ -14,8 +14,8 @@ temperature control, pH, and dissolved oxygen sensing.
 | ezo0 (EZO) | do0 (0x61) | Dissolved oxygen sensor |
 
 The Slice boards are gen1. The DCMTs run module major 5 (per-motor modes): the
-one at 0x14 is built from env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20
--DMOTOR1_CPR=672`, the one at 0x15 from `gen1_nano_analog1`. The gen1 RLHT has one relay, on D6: relay 2 (D7)
+one at 0x14 is built from env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20`,
+the one at 0x15 from `gen1_nano_analog1`. The gen1 RLHT has one relay, on D6: relay 2 (D7)
 is not connected, so `relay2_on` and the channel-2 duty drive nothing. The
 board generation is a build flag and cannot be read over the bus.
 
