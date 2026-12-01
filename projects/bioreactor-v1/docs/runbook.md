@@ -208,8 +208,8 @@ anolis 0.18.0), whenever the setpoint changes, and again every
 `command_keepalive_s` (30 s). While it is off, the tree turns the heater off.
 
 **The tree heats only while the impeller stirs** (#165). Turn the **Stirring**
-group on as well, at a speed above 0. The tree turns the heater off within a
-tick when the impeller is switched off or set to 0, or when dcmt0's motor 1
+group on as well. The tree turns the heater off within a tick when the
+impeller is switched off, or when dcmt0's motor 1
 (the impeller, in closed speed) reads braked, reads a speed of 0, or has a
 reading that is not OK. A watchdog trip, an e-stop hold and a motor fault each
 engage that brake, zero the speed setpoint and keep the motor's mode. While
@@ -381,16 +381,14 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | Parameter                   | Type  | Default | Description                           |
 | --------------------------- | ----- | ------- | ------------------------------------- |
 | `impeller_enable`           | bool  | false   | Enable the impeller (dcmt0 motor 1)   |
-| `impeller_rpm`              | int64 | 60      | Impeller speed in closed loop, 0–300 RPM; not maximal by design. 0 stops it in open loop |
+| `impeller_rpm`              | int64 | 190     | Impeller speed in closed loop, 30–200 RPM, the range tested with the feedforward (see "Impeller speed loop"). `impeller_enable` stops it |
 | `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
-| `dose_pwm`                  | int64 | 240     | Dose pump PWM (0–255)                 |
 | `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
 | `dose_interval_s`           | int64 | 900     | Interval between doses                |
 | `dose_pulse_s`              | int64 | 5       | Duration of a dose; must be less than `dose_interval_s` |
 | `dose_max_pulses_per_hour`  | int64 | 0       | Rate cap for dosing (0 = unlimited)   |
 | `turbidity_enable`          | bool  | false   | Enable the turbidity sampler (dcmt1 motor 1) |
 | `turbidity_interval_s`      | int64 | 900     | Interval between turbidity bursts, 60–86400 s (see "Turbidity") |
-| `sample_pwm`                | int64 | 240     | Sample pump PWM (0–255), dcmt1 motor 2 |
 | `sample_requests`           | int64 | 0       | "Sample now" counter: each increase runs one sample pulse |
 | `sample_request_delay_s`    | int64 | 0       | Delay from a "Sample now" press to its pulse |
 | `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
@@ -411,7 +409,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 
 > **"Sample now" runs the sample pump once per press.** The operator panel's
 > button increases `sample_requests` by one; in AUTO the tree runs the pump
-> (dcmt1 motor 2) at `sample_pwm`, `sample_request_delay_s` after the press,
+> (dcmt1 motor 2) on at PWM 255, `sample_request_delay_s` after the press,
 > for `sample_request_pulse_s`. A press while a requested pulse is waiting or
 > running adds nothing (`max_queued` 1). The panel refuses a press outside
 > AUTO, since the tree reads presses only while it runs, and while the sample
@@ -424,7 +422,9 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 `turbidity_enable` runs the turbidity motor (dcmt1 motor 1) in one burst every
 `turbidity_interval_s`, from the first tick it is enabled: PWM 255 for the
 first second, to break the motor free, then 128 until 18.5 s, then off. The
-burst's shape is fixed in the tree; only the interval is a parameter. The
+motor needs about 50 % duty (PWM 128) or more to move, and only whines at 60,
+so do not lower the 128. The burst's shape is fixed in the tree; only the
+interval is a parameter. The
 sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 `bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
 The other three input pins are listed in the runtime config's
@@ -434,6 +434,24 @@ providers. Changing `turbidity_interval_s` while the sampler runs keeps the
 schedule's start, so the next burst can begin part-way in, at 128 without its
 first second at 255, or be cut short; change it with the sampler off, or let
 one burst pass. Each entry to AUTO starts a burst at once.
+
+### Impeller speed loop
+
+Before it sets dcmt0's motor modes, the tree sends `set_speed_ff` each time it
+writes the stirring state: static 0, 1.494 rpm per PWM (`rpm_per_pwm1_x1000`
+1494) and the PI trim bounded to ±20 PWM, motor 2 all zeros. These are the
+bench values, recorded in feastorg/Slice_DCMT
+`docs/bench/2026-12-01-rig-bring-up.md` (at 408ec63): in the vessel they held 30, 50, 70,
+100 and 200 rpm, each within 5 % in 0.22 s (by 200 ms RPM; 1.02 s by 1 s RPM),
+with no fault. `impeller_rpm`'s
+range is that tested 30–200. The firmware keeps them in RAM only, so a dcmt0
+reset loses them until the tree's next write. The PWM is about
+`impeller_rpm / 1.494` plus at most 20. At 200 rpm the bench held PWM 136–148;
+the worst case is about 154, over the run's 150 limit, which is accepted.
+Speeds above 200 rpm need the feedforward refitted over PWM 30–255 first, and
+speeds below 30 are untested.
+
+The dose pump (dcmt0 motor 2) runs on/off at PWM 255.
 
 ### Impeller jams
 
@@ -457,18 +475,11 @@ the impeller at its first tick.
 >
 > The *current* value of every parameter, and whether it is a default or an
 > operator value, is in `GET /v0/parameters`. While in AUTO, the behaviour tree
-> also logs the five numeric parameters it reads with `GetParameter`
-> (`impeller_rpm`, `dose_pwm`, `sample_pwm`, `heater_pad_setpoint_c`,
-> `compensation_temp_c`) on every tick; parameters read with
-> `GetParameterBool` or `GetParameterInt64` are not logged:
->
-> ```
-> journalctl -u anolis-runtime -f | grep GetParameterNode
-> # [GetParameterNode] Read parameter 'impeller_rpm' = 60
-> ```
->
-> At `tick_rate_hz: 2` that is twice a second. No `GetParameterNode` line is
-> logged after a restart until an operator enters AUTO.
+> logs the three numeric parameters it reads with `GetParameter`
+> (`impeller_rpm`, `heater_pad_setpoint_c`, `compensation_temp_c`) on every
+> tick, but at debug level only (anolishq/anolis#612), so with this config's
+> `logging: level: info` no such line appears. Parameters read with
+> `GetParameterBool` or `GetParameterInt64` are not logged at all.
 
 ## DCMT channel map
 

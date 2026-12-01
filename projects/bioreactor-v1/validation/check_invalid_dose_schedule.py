@@ -8,7 +8,9 @@ mode, then, on dcmt0 (motor 1 the impeller in closed speed, motor 2 the dose
 pump):
 
 1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
-   closed speed at impeller_rpm and motor 2 at dose_pwm;
+   closed speed at impeller_rpm and motor 2 at PWM 255, and the runtime's log
+   to show set_speed_ff succeeded before the first set_motor_modes (the mock
+   cannot read the feedforward back, so its values are not checked);
 2. with dosing disabled, gives it an invalid schedule, and expects the
    impeller still to turn off and on: a disabled schedule cannot fail the
    tree;
@@ -17,7 +19,7 @@ pump):
 4. turns the impeller off, and expects motor 1 back in open loop at 0, so
    the writes still run.
 
-What a motor was commanded is read back from the mock DCMT (bread 0.15.0),
+What a motor was commanded is read back from the mock DCMT (bread 0.16.0),
 which reports a closed-loop motor at its setpoint.
 Needs an anolis-runtime built with automation (0.18.0, for `sent`), and PyYAML.
 
@@ -182,7 +184,7 @@ def main() -> int:
                 return 2
             for name, value in [
                 ("impeller_enable", True),
-                ("impeller_rpm", 60),
+                ("impeller_rpm", 100),
                 ("dose_enable", True),
                 ("dose_startup_delay_s", 0),
                 ("dose_interval_s", 120),
@@ -197,10 +199,22 @@ def main() -> int:
                 api.mode("dcmt0", 1) == "closed_speed" and api.motor("dcmt0", "motor1_value") == rpm
             )
             stopped = lambda: api.mode("dcmt0", 1) == "open_loop" and api.motor("dcmt0", "motor1_value") == 0  # noqa: E731
-            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 240)", lambda: api.motor("dcmt0", "motor2_value") == 240, 15)
-            ok &= eventually("the impeller runs in closed speed at 60", impeller(60), 15)
+            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 255)", lambda: api.motor("dcmt0", "motor2_value") == 255, 15)
+            ok &= eventually("the impeller runs in closed speed at 100", impeller(100), 15)
             if not ok:
                 return 2
+            log.flush()
+            calls = [
+                line.split("Call succeeded: ", 1)[1].split()[0]
+                for line in (workdir / "runtime.log").read_text().splitlines()
+                if "Call succeeded: bread0/dcmt0/" in line
+            ]
+            ff_first = (
+                "bread0/dcmt0/set_speed_ff" in calls
+                and "bread0/dcmt0/set_motor_modes" in calls
+                and calls.index("bread0/dcmt0/set_speed_ff") < calls.index("bread0/dcmt0/set_motor_modes")
+            )
+            print(f"{'PASS' if ff_first else 'FAIL'} set_speed_ff succeeded before set_motor_modes ({calls[:4]})")
 
             # A disabled schedule's inputs cannot fail the tree.
             api.set_param("dose_enable", False)
@@ -212,7 +226,7 @@ def main() -> int:
                 10,
             )
             api.set_param("impeller_enable", True)
-            ok &= eventually("the impeller runs again", impeller(60), 10)
+            ok &= eventually("the impeller runs again", impeller(100), 10)
 
             # An invalid schedule with dosing on turns the pump off.
             api.set_param("dose_enable", True)
@@ -221,12 +235,12 @@ def main() -> int:
                 lambda: api.motor("dcmt0", "motor2_value") == 0,
                 10,
             )
-            ok &= eventually("the impeller still runs", impeller(60), 10)
+            ok &= eventually("the impeller still runs", impeller(100), 10)
             api.set_param("impeller_enable", False)
             ok &= eventually("the impeller can still be turned off", stopped, 10)
             mode = api.get("/v0/mode").get("mode")
             print(f"INFO mode at the end: {mode}")
-            return 0 if ok else 1
+            return 0 if ok and ff_first else 1
         finally:
             proc.terminate()
             try:

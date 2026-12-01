@@ -75,7 +75,6 @@ operator:
     - group: Dosing
       items:
         - { parameter: dose_enable, label: "On" }
-        - { parameter: dose_pwm, label: Pump speed, unit: "/ 255" }
         - { parameter: dose_startup_delay_s, label: First dose after, unit: s }
         - { parameter: dose_interval_s, label: Every, unit: s }
         - { parameter: dose_pulse_s, label: For, unit: s }
@@ -87,7 +86,6 @@ operator:
         - { parameter: turbidity_interval_s, label: Every, unit: s }
     - group: Sampler
       items:
-        - { parameter: sample_pwm, label: Pump speed, unit: "/ 255" }
         - { parameter: sample_request_delay_s, label: Sample now after, unit: s }
         - { parameter: sample_request_pulse_s, label: Sample now for, unit: s }
   # "Sample now" runs the sample pump (dcmt1 motor 2) once per press
@@ -140,7 +138,7 @@ components:
   providers:
     bread:
       repo: anolishq/anolis-provider-bread
-      version: "0.15.0"
+      version: "0.16.0"
     ezo:
       repo: anolishq/anolis-provider-ezo
       version: "0.7.0"

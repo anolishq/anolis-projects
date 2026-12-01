@@ -81,30 +81,28 @@ automation:
   # would leave the outputs where its first tick set them.
   on_terminal: repeat
   parameters:
-    # The impeller, dcmt0 motor 1, in closed-loop speed (bread 0.15.0,
-    # per-motor modes). Deliberately not the top of the range: impeller_rpm is
-    # a continuous-duty setpoint with only impeller_enable in front of it, so
-    # whatever sits here is what a first run does. Confirm it on the bench
-    # before raising it.
+    # The impeller, dcmt0 motor 1, in closed-loop speed with the bench's
+    # feedforward (the tree sends it). The range is what the bench tested
+    # with that feedforward, 30 to 200 rpm (feastorg/Slice_DCMT
+    # docs/bench/2026-12-01-rig-bring-up.md at 408ec63); below 30 is
+    # untested, so 0-29 is refused and impeller_enable stops it. At 200 rpm
+    # the impeller held PWM 136-148. The worst case is 200 / 1.494 plus the
+    # 20-PWM trim, about 154, over the run's 150 limit; that is accepted.
+    # Above 200 rpm needs the feedforward refitted over PWM 30-255 first.
     - name: impeller_enable
       type: bool
       default: false
     - name: impeller_rpm
       type: int64
-      default: 60
-      min: 0
-      max: 300
-    # The dosing pump, dcmt0 motor 2, open loop on its schedule.
-    # dose_max_pulses_per_hour 0 means no rate cap: an enabled pump runs its
-    # schedule.
+      default: 190
+      min: 30
+      max: 200
+    # The dosing pump, dcmt0 motor 2, open loop on its schedule, on/off at
+    # PWM 255 (it barely turns at 60). dose_max_pulses_per_hour 0 means no
+    # rate cap: an enabled pump runs its schedule.
     - name: dose_enable
       type: bool
       default: false
-    - name: dose_pwm
-      type: int64
-      default: 240
-      min: 0
-      max: 255
     - name: dose_startup_delay_s
       type: int64
       default: 60
@@ -127,7 +125,8 @@ automation:
       max: 3600
     # The turbidity sampler, dcmt1 motor 1: one fixed 18.5 s burst (PWM 255
     # for 1 s, then 128) every turbidity_interval_s, from the first enabled
-    # tick. The interval must stay longer than the 19 s window.
+    # tick. The interval must stay longer than the 19 s window. The motor
+    # needs about 50 % duty (PWM 128) or more to move; at 60 it only whines.
     - name: turbidity_enable
       type: bool
       default: false
@@ -136,14 +135,9 @@ automation:
       default: 900
       min: 60
       max: 86400
-    # The sample pump, dcmt1 motor 2. Each increase of sample_requests
-    # ("Sample now") runs it once, sample_request_delay_s later, for
-    # sample_request_pulse_s.
-    - name: sample_pwm
-      type: int64
-      default: 240
-      min: 0
-      max: 255
+    # The sample pump, dcmt1 motor 2, on/off at PWM 255. Each increase of
+    # sample_requests ("Sample now") runs it once, sample_request_delay_s
+    # later, for sample_request_pulse_s.
     - name: sample_requests
       type: int64
       default: 0

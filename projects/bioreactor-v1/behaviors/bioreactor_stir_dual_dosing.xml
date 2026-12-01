@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <root BTCPP_format="4">
   <!--
-    Bioreactor run 1 (anolis-provider-bread 0.15.0, DCMT module major 5:
+    Bioreactor run 1 (anolis-provider-bread 0.16.0, DCMT module major 5:
     one control mode per motor):
     - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
       (its encoder is on port 1); motor 2: the dosing pump, open loop, on
@@ -29,7 +29,6 @@
       <GetParameter param="impeller_rpm" value="{impeller_rpm}"/>
 
       <GetParameterBool param="dose_enable" value="{dose_enable}"/>
-      <GetParameter param="dose_pwm" value="{dose_pwm}"/>
       <GetParameterInt64 param="dose_startup_delay_s" value="{dose_startup_delay_s}"/>
       <GetParameterInt64 param="dose_interval_s" value="{dose_interval_s}"/>
       <GetParameterInt64 param="dose_pulse_s" value="{dose_pulse_s}"/>
@@ -38,7 +37,6 @@
       <GetParameterBool param="turbidity_enable" value="{turbidity_enable}"/>
       <GetParameterInt64 param="turbidity_interval_s" value="{turbidity_interval_s}"/>
 
-      <GetParameter param="sample_pwm" value="{sample_pwm}"/>
       <GetParameterInt64 param="sample_requests" value="{sample_requests}"/>
       <GetParameterInt64 param="sample_request_delay_s" value="{sample_request_delay_s}"/>
       <GetParameterInt64 param="sample_request_pulse_s" value="{sample_request_pulse_s}"/>
@@ -62,13 +60,12 @@
       </Fallback>
 
       <!--
-        The impeller runs while impeller_enable is on at a speed above 0: in
-        closed-loop speed on motor 1. Otherwise motor 1 is in open loop at 0.
+        The impeller runs while impeller_enable is on: in closed-loop speed on
+        motor 1 at impeller_rpm (30-200, the bench-tested range). Otherwise motor 1 is in open loop at 0.
       -->
       <Fallback name="impeller_on_or_off">
         <Sequence>
           <CheckBool value="{impeller_enable}" expected="true"/>
-          <ScriptCondition code="impeller_rpm &gt; 0"/>
           <Script code="impeller_on := true"/>
         </Sequence>
         <Script code="impeller_on := false"/>
@@ -76,7 +73,7 @@
       <Fallback name="dose_pump_pwm">
         <Sequence>
           <CheckBool value="{dose_active}" expected="true"/>
-          <Script code="dose_motor_pwm := dose_pwm"/>
+          <Script code="dose_motor_pwm := 255"/>
         </Sequence>
         <Script code="dose_motor_pwm := 0"/>
       </Fallback>
@@ -89,13 +86,20 @@
         call, so a failure anywhere sends the whole set again. The modes go
         first: SET_OPEN_LOOP refuses a nonzero PWM for a motor in a closed
         loop, so motor 1 always gets 0 there.
-        Stirring: motor 1 in closed speed at impeller_rpm, motor 2 open loop.
+        Stirring: the speed loop's feedforward first (bread 0.16.0), then motor 1
+        in closed speed at impeller_rpm, motor 2 open loop. The feedforward is
+        the bench's, for this impeller in the vessel at 848 counts per turn:
+        static 0, 1.494 rpm per PWM, PI trim bounded to 20 PWM; it held 100 and
+        200 rpm within 5 % in 0.22 s. The firmware keeps it in RAM only, so every
+        emit sends it, and a rebooted dcmt0 gets it at the next write.
         Not stirring: both open loop, motor 1 at 0.
       -->
       <Fallback name="write_dcmt0_if_emit">
         <Sequence name="dcmt0_stirring">
           <CheckBool value="{dcmt0_emit}" expected="true"/>
           <CheckBool value="{impeller_on}" expected="true"/>
+          <BuildArgsJson arg1_name="static1" arg1_type="int64" arg1_num="0" arg2_name="rpm_per_pwm1_x1000" arg2_type="int64" arg2_num="1494" arg3_name="trim1" arg3_type="int64" arg3_num="20" arg4_name="static2" arg4_type="int64" arg4_num="0" arg5_name="rpm_per_pwm2_x1000" arg5_type="int64" arg5_num="0" arg6_name="trim2" arg6_type="int64" arg6_num="0" json="{dcmt0_ff_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_speed_ff" args="{dcmt0_ff_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="motor1_mode" arg1_type="string" arg1_str="closed_speed" arg2_name="motor2_mode" arg2_type="string" arg2_str="open_loop" json="{dcmt0_mode_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_motor_modes" args="{dcmt0_mode_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="loop" arg1_type="string" arg1_str="speed" arg2_name="motor1_target" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="motor2_target" arg3_type="int64" arg3_num="0" json="{dcmt0_setpoint_args}"/>
@@ -118,7 +122,8 @@
         The turbidity sampler on dcmt1 motor 1: one burst every
         turbidity_interval_s, starting at the first enabled tick. The burst's
         shape is fixed: PWM 255 for the first second, to break the motor
-        free, then 128 until 18.5 s. The window's pulse is 19 s (it takes
+        free, then 128 until 18.5 s. The motor needs about 50 % duty (128) or
+        more to move (it only whines at 60), so 128 is the floor. The window's pulse is 19 s (it takes
         whole seconds); the offset into it, from pulse_index and elapsed_ms
         with no startup delay or rate cap, ends the burst at 18.5 s.
       -->
@@ -142,7 +147,7 @@
       </Fallback>
 
       <!--
-        The sample pump on dcmt1 motor 2: one pulse per increase of
+        The sample pump on dcmt1 motor 2, on/off at PWM 255: one pulse per increase of
         sample_requests, the operator panel's "Sample now". Presses while one
         is pending or running add nothing (max_queued 1). Invalid inputs fail
         the node with active false; AlwaysSuccess keeps the tree running and
@@ -155,7 +160,7 @@
       <Fallback name="sample_pump_pwm">
         <Sequence>
           <CheckBool value="{sample_active}" expected="true"/>
-          <Script code="sample_motor_pwm := sample_pwm"/>
+          <Script code="sample_motor_pwm := 255"/>
         </Sequence>
         <Script code="sample_motor_pwm := 0"/>
       </Fallback>
