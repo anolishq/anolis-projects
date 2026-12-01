@@ -63,12 +63,17 @@ operator:
       items:
         - { parameter: impeller_enable, label: "On" }
         - { parameter: impeller_rpm, label: Speed, unit: RPM }
-    # The loop holds the pad, not the liquid: the liquid settles well below
-    # the pad setpoint (docs/runbook.md, "Heater").
+    # The RLHT's loop holds the pad, not the liquid: the liquid settles well
+    # below the pad setpoint. The culture loop sets that setpoint from the
+    # liquid thermocouple instead (docs/runbook.md, "Heater", "Culture loop").
     - group: Heater
       items:
         - { parameter: heater_enable, label: "On" }
         - { parameter: heater_pad_setpoint_c, label: Pad setpoint, unit: "°C" }
+        - { parameter: heater_culture_loop, label: Culture loop }
+        - { parameter: culture_setpoint_c, label: Culture setpoint, unit: "°C" }
+        - { parameter: heater_pad_max_c, label: Pad max, unit: "°C" }
+        - { parameter: culture_t1_offset_c, label: TC1 reads high by, unit: "°C" }
     - group: Probes
       items:
         - { parameter: compensation_temp_c, label: Compensation temperature, unit: "°C" }
