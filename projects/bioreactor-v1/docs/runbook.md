@@ -338,8 +338,10 @@ latching while overtemp and sensor faults still do (docs/quickstart-on-pi.md,
 thermocouple (TC2) that has come off the pad: it reads near room temperature,
 the loop drives full output, and neither overtemp nor the sensor fault can see
 it, since both read that same probe. With the override, run
-`scripts/heater_guard.py` with `--liquid-max` set for the culture: the liquid
-thermocouple (TC1) is the reading that still catches it.
+`scripts/heater_guard.py`: its detach check (`--detach-delta`,
+`--detach-seconds`) and `--liquid-max` both read the liquid thermocouple (TC1),
+which still catches it. Set `--liquid-max` for the culture; it defaults to
+45 °C.
 
 **The guard.** `scripts/heater_guard.py` polls rlht0 every 31 s and appends a
 CSV row. A row is one instant, not an average. The 31 s steps through the
