@@ -53,11 +53,10 @@ feastorg/Slice_DCMT), from `firmware/`. The DCMTs need firmware built against
 bread-crumbs-contracts 0.15 (DCMT module major 5, per-motor modes), which
 anolis-provider-bread 0.15.0 requires; it refuses any other major. Slice_DCMT
 `main` is still major 4, `gen1_nano_analog1` included. The major-5 firmware
-lands through a Slice_DCMT pull request that moves its contracts pin to
-`^0.15.0`. Until that merges, there is no Slice_DCMT commit that builds the
-major-5 firmware from the PlatformIO registry: the `feat/per-motor-modes`
-branch still pins `^0.14.0` and does not compile on its own. Build both DCMTs
-from `main` once the pull request has merged. Build the RLHT from Slice_RLHT
+lands through feastorg/Slice_DCMT#132, which pins contracts `^0.15.0`. Build
+both DCMTs from that pull request's head until it merges, then from `main`. Not
+from the older `feat/per-motor-modes` commit f594f68: it pins `^0.14.0` and does
+not compile on its own. Build the RLHT from Slice_RLHT
 `main`. Each board has its own environment:
 
 | Slice | Address | Build |
