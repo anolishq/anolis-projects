@@ -59,12 +59,12 @@ which pins contracts `^0.15.0`; earlier `main` is major 4. Build the RLHT from S
 | Slice | Address | Build |
 | --- | --- | --- |
 | RLHT | 0x13 | `PLATFORMIO_BUILD_FLAGS="-DRLHT_NO_RISE_DELTA_C=-1.0e9" pio run -e gen1_nano -t upload` |
-| DCMT (impeller, dose pump) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20 -DMOTOR1_CPR=672" pio run -e gen1_nano_m1enc_speed -t upload` |
+| DCMT (impeller, dose pump) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20" pio run -e gen1_nano_m1enc_speed -t upload` |
 | DCMT (turbidity, sample pump) | 0x15 | `pio run -e gen1_nano_analog1 -t upload` |
 
 `gen1_nano_m1enc_speed` builds the impeller's encoder on port 1 with the speed
-loop; without `-DMOTOR1_CPR=672` its speed loop counts 848 per turn and runs the
-impeller about 26 % fast. `gen1_nano_analog1` builds port 1 as the turbidity
+loop, at the firmware's default 848 counts per output turn, which is this
+impeller's (Slice_DCMT's `config_hardware.h`). `gen1_nano_analog1` builds port 1 as the turbidity
 sensor's analog inputs. The RLHT's flag turns its no-rise check off for this
 vessel, which it trips in every configuration measured (feastorg/Slice_RLHT#88):
 with the delta that large, every reading at near-full output counts as a rise,
