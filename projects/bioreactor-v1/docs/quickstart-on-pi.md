@@ -66,7 +66,9 @@ impeller about 26 % fast. `gen1_nano_analog1` builds port 1 as the turbidity
 sensor's analog inputs. The RLHT's flag turns its no-rise check off for this
 vessel, which it trips in every configuration measured (feastorg/Slice_RLHT#88):
 with the delta that large, every reading at near-full output counts as a rise,
-so the check never latches. Overtemp and sensor faults still latch. Built from
+so the check never latches. Overtemp and sensor faults still latch, but a pad
+thermocouple off the pad now goes unseen by the firmware; run the heater guard
+with `--liquid-max` (docs/runbook.md, "Firmware"). Built from
 Slice_RLHT main 43f4535, host-tested only; rebuild without the flag once #88 is
 resolved. Make sure `PLATFORMIO_BUILD_FLAGS` is unset for the
 other two boards. Two DCMTs on one address collide on the bus. The board generation

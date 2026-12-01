@@ -334,7 +334,12 @@ later, on firmware advertising `RLHT_CAP_FAULTS`), but a no-rise trip still
 latches the heater off mid-run. Until #88 is resolved, this rig's RLHT is built
 with `-DRLHT_NO_RISE_DELTA_C=-1.0e9`, which keeps the no-rise check from ever
 latching while overtemp and sensor faults still do (docs/quickstart-on-pi.md,
-"Slice firmware").
+"Slice firmware"). That removes the one firmware check for a pad
+thermocouple (TC2) that has come off the pad: it reads near room temperature,
+the loop drives full output, and neither overtemp nor the sensor fault can see
+it, since both read that same probe. With the override, run
+`scripts/heater_guard.py` with `--liquid-max` set for the culture: the liquid
+thermocouple (TC1) is the reading that still catches it.
 
 **The guard.** `scripts/heater_guard.py` polls rlht0 every 31 s and appends a
 CSV row. A row is one instant, not an average. The 31 s steps through the
