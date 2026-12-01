@@ -274,10 +274,11 @@ def main() -> int:
             for rpm in (0, 29, 201):
                 try:
                     api.set_param("impeller_rpm", rpm)
-                    refused = False
-                except urllib.error.HTTPError:
-                    refused = True
-                print(f"{'PASS' if refused else 'FAIL'} an impeller speed of {rpm} is refused (bench-tested 30-200)")
+                    refused, got = False, "accepted"
+                except urllib.error.HTTPError as e:
+                    code = json.loads(e.read() or b"{}").get("status", {}).get("code")
+                    refused, got = e.code == 400 and code == "INVALID_ARGUMENT", f"HTTP {e.code} {code}"
+                print(f"{'PASS' if refused else 'FAIL'} an impeller speed of {rpm} is refused (bench-tested 30-200; {got})")
                 ok &= refused
             api.mode("FAULT")
             ok &= eventually("FAULT turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)

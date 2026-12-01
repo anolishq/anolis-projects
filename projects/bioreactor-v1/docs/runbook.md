@@ -208,8 +208,8 @@ anolis 0.18.0), whenever the setpoint changes, and again every
 `command_keepalive_s` (30 s). While it is off, the tree turns the heater off.
 
 **The tree heats only while the impeller stirs** (#165). Turn the **Stirring**
-group on as well, at a speed above 0. The tree turns the heater off within a
-tick when the impeller is switched off or set to 0, or when dcmt0's motor 1
+group on as well. The tree turns the heater off within a tick when the
+impeller is switched off, or when dcmt0's motor 1
 (the impeller, in closed speed) reads braked, reads a speed of 0, or has a
 reading that is not OK. A watchdog trip, an e-stop hold and a motor fault each
 engage that brake, zero the speed setpoint and keep the motor's mode. While
@@ -442,7 +442,8 @@ writes the stirring state: static 0, 1.494 rpm per PWM (`rpm_per_pwm1_x1000`
 1494) and the PI trim bounded to ±20 PWM, motor 2 all zeros. These are the
 bench values, recorded in feastorg/Slice_DCMT
 `docs/bench/2026-12-01-rig-bring-up.md` (at 408ec63): in the vessel they held 30, 50, 70,
-100 and 200 rpm, each within 5 % in 0.22 s, with no fault. `impeller_rpm`'s
+100 and 200 rpm, each within 5 % in 0.22 s (by 200 ms RPM; 1.02 s by 1 s RPM),
+with no fault. `impeller_rpm`'s
 range is that tested 30–200. The firmware keeps them in RAM only, so a dcmt0
 reset loses them until the tree's next write. The PWM is about
 `impeller_rpm / 1.494` plus at most 20. At 200 rpm the bench held PWM 136–148;
