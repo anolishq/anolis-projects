@@ -48,12 +48,23 @@ Bookworm (Debian 12, glibc 2.36) image cannot run them; `install.sh` stops with 
 loader's message if you try. Hardware already wired: bread + ezo on I²C bus 1 at
 `0x13, 0x14, 0x15, 0x61, 0x63`.
 
-**Slice firmware.** Flash each Slice from the `main` branch of its repository
-(feastorg/Slice_RLHT, feastorg/Slice_DCMT), from `firmware/`, with the gen1
-environment: `pio run -e gen1_nano -t upload`. The RLHT defaults to 0x13 and the
-DCMT to 0x15. Build the DCMT that goes at 0x14 with
-`PLATFORMIO_BUILD_FLAGS=-DI2C_ADR=20`, and make sure the variable is unset for
-the others. Two DCMTs on one address collide on the bus. The board generation
+**Slice firmware.** Flash each Slice from its repository (feastorg/Slice_RLHT,
+feastorg/Slice_DCMT), from `firmware/`. The DCMTs need firmware built against
+bread-crumbs-contracts 0.15 (DCMT module major 5, per-motor modes), which
+anolis-provider-bread 0.15.0 requires; it refuses any other major. Each board
+has its own environment:
+
+| Slice | Address | Build |
+| --- | --- | --- |
+| RLHT | 0x13 | `pio run -e gen1_nano -t upload` |
+| DCMT (impeller, dose pump) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20 -DMOTOR1_CPR=672" pio run -e gen1_nano_m1enc_speed -t upload` |
+| DCMT (turbidity, sample pump) | 0x15 | `pio run -e gen1_nano_analog1 -t upload` |
+
+`gen1_nano_m1enc_speed` builds the impeller's encoder on port 1 with the speed
+loop; without `-DMOTOR1_CPR=672` its speed loop counts 848 per turn and runs the
+impeller about 26 % fast. `gen1_nano_analog1` builds port 1 as the turbidity
+sensor's analog inputs. Make sure `PLATFORMIO_BUILD_FLAGS` is unset for the
+other two boards. Two DCMTs on one address collide on the bus. The board generation
 is a build flag and cannot be read over the bus, so check the environment before
 you flash. Unplug the USB cable afterwards. A laptop left on a Slice's USB port
 powers it, so a backplane power cut does not stop that board; this was seen on the
@@ -409,7 +420,8 @@ the automation tree's result is logged once rather than on every tick, run
 records are synced to storage before the API answers, a write InfluxDB rejects
 is dropped rather than retried, a device call automation keeps failing puts the
 runtime in FAULT (three in a row by default; a dose pump left braked in AUTO
-now faults after three refused pulses), and the operator panel's
+now faults after three refused pulses, and since anolis 0.18.0 a refused send
+is retried about every 500 ms, so that is within a couple of seconds), and the operator panel's
 `experiment` is now `run`: with workbench 0.29.0, Start run runs the groups
 ticked On and no longer switches them on itself, and from anolis 0.10.0 the
 deprecated flat `telemetry.influx_*` keys are applied rather than dropped

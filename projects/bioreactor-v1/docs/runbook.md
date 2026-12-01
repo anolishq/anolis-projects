@@ -203,11 +203,9 @@ then caps the pad temperature, and an open pad thermocouple stops the heater.
 
 In AUTO the behavior tree does this. On the operator panel, set the
 **Heater** group's pad setpoint and turn it on. While it is on, the tree sends
-the five settings below on the first entry to AUTO after the runtime starts,
-whenever the setpoint changes, and again every `command_keepalive_s` (30 s). A
-later entry to AUTO sends them with the next keepalive: at once if the last send
-was 30 s or more ago, otherwise within 30 s. While it is off, the tree turns the
-heater off.
+the five settings below on every entry to AUTO (each starts the tree afresh,
+anolis 0.18.0), whenever the setpoint changes, and again every
+`command_keepalive_s` (30 s). While it is off, the tree turns the heater off.
 
 **The tree heats only while the impeller stirs** (#165). Turn the **Stirring**
 group on as well, at a speed above 0. The tree turns the heater off within a
@@ -330,9 +328,11 @@ relying on it.
 **Firmware.** Current Slice_RLHT firmware adds over-temperature, no-rise and
 sensor faults. Its no-rise check needs about 1 °C/min at 90 % output or more,
 and trips on this vessel in every configuration above
-(feastorg/Slice_RLHT#88). Anolis can't read or clear those faults yet
-(anolis-provider-bread#217). Don't update this rig's RLHT firmware until both
-are resolved.
+(feastorg/Slice_RLHT#88, open). Anolis reads those faults as
+`bread0/rlht0/faults` and clears them with `clear_faults` (bread 0.14.0 and
+later, on firmware advertising `RLHT_CAP_FAULTS`), but a no-rise trip still
+latches the heater off mid-run. Until #88 is resolved, run this rig's RLHT on
+firmware without the no-rise check, or watch for the trip.
 
 **The guard.** `scripts/heater_guard.py` polls rlht0 every 31 s and appends a
 CSV row. A row is one instant, not an average. The 31 s steps through the
