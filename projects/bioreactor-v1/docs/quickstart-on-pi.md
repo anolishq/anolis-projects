@@ -51,8 +51,11 @@ loader's message if you try. Hardware already wired: bread + ezo on I²C bus 1 a
 **Slice firmware.** Flash each Slice from its repository (feastorg/Slice_RLHT,
 feastorg/Slice_DCMT), from `firmware/`. The DCMTs need firmware built against
 bread-crumbs-contracts 0.15 (DCMT module major 5, per-motor modes), which
-anolis-provider-bread 0.15.0 requires; it refuses any other major. Each board
-has its own environment:
+anolis-provider-bread 0.15.0 requires; it refuses any other major. Until it
+merges to `main`, which is still major 4, build both DCMTs from Slice_DCMT's
+`feat/per-motor-modes` branch (f594f68): `main`'s `gen1_nano_analog1` is
+major 4 too. Build the RLHT from Slice_RLHT `main`. Each board has its own
+environment:
 
 | Slice | Address | Build |
 | --- | --- | --- |
