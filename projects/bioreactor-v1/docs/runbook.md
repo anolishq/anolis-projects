@@ -5,8 +5,8 @@
 | Slot   | Device | Type                                 | I²C address |
 | ------ | ------ | ------------------------------------ | ----------- |
 | bread0 | rlht0  | RLHT (relay heater; TC1 in the liquid, TC2 on the heater pad) | 0x13 |
-| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2) | 0x14 |
-| bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; sample pump m2) | 0x15 |
+| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20 -DMOTOR1_CPR=672` | 0x14 |
+| bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; sample pump m2): env `gen1_nano_analog1` | 0x15 |
 | ezo0   | ph0    | Atlas EZO-pH                         | 0x63        |
 | ezo0   | do0    | Atlas EZO-DO                         | 0x61        |
 | adafruit0 | room0 | BME280 room air (temperature, pressure, humidity), beside the vessel | 0x76 |
@@ -214,11 +214,15 @@ group on as well, at a speed above 0. The tree turns the heater off within a
 tick when the impeller is switched off or set to 0, or when dcmt0's motor 1
 (the impeller, in closed speed) reads braked, reads a speed of 0, or has a
 reading that is not OK. A watchdog trip, an e-stop hold and a motor fault each
-engage that brake, and the firmware keeps the motor's mode. Releasing the brake
-does not restart the motor: its speed setpoint was zeroed by the hold, so it
-stays at 0 until the tree's next write to dcmt0, at most `command_keepalive_s`
-later, and the heater stays off until then. The heater comes back on by itself
-once the impeller is driven again with its brake released.
+engage that brake, zero the speed setpoint and keep the motor's mode. While
+the brake is on, dcmt0 refuses the tree's writes, and the tree sends a refused
+write again every `command_min_spacing_ms` (`sent`, anolis 0.18.0), so three
+refusals put the run in FAULT within about a second of the next write:
+at most `command_keepalive_s` after the hold. Recovery is outside AUTO, where
+the BLOCK gating policy lets the operator call: leave AUTO, clear the trip or
+fault, release both brakes, and enter AUTO again. Each entry to AUTO starts the
+tree afresh, so its first tick drives the impeller at `impeller_rpm` again, and
+the heater comes back on once the impeller turns.
 
 The heater's mode-transition behaviour:
 
@@ -233,11 +237,14 @@ Nothing comes back on by itself. When the slices answer again, the runtime
 drives their safe state (heater and motors off) and refuses automation's calls
 to them until AUTO is entered again. Operate shows "came back after a loss.
 Automation won't drive them until you go MANUAL → AUTO", with a button to
-Mode. After three refused calls (about 60 s at the 30 s keepalive) the run
-goes to FAULT; the way back is then FAULT → MANUAL → AUTO. Either way, once back
-in AUTO the keepalive sends the five settings again, so nothing needs retyping.
+Mode. After three refused calls the run goes to FAULT: since anolis 0.18.0 the
+tree sends a refused call again every `command_min_spacing_ms`, so that is about
+a second after the first refusal, where it was about 60 s at the 30 s keepalive.
+The way back is then FAULT → MANUAL → AUTO. Either way, each entry to AUTO starts
+the tree afresh and its first tick sends the five settings again, so nothing
+needs retyping.
 The loop starts from zero, so the relay builds up over several minutes. Measured on the
-reference rig on 2026-11-07: a 10 s e-stop (bus errors from 19:58:50), the
+reference rig on 2026-11-07, before anolis 0.18.0: a 10 s e-stop (bus errors from 19:58:50), the
 first refused call at 19:59:05, FAULT at 20:00:05, AUTO at 20:00:26, and the
 pad rising again from 20:02.
 
@@ -414,7 +421,10 @@ sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 The other three input pins are listed in the runtime config's
 `health.excluded_signals`, so their `QUALITY_UNKNOWN` does not mark dcmt1
 stale. `validation/check_turbidity.py` times one burst against the mock
-providers.
+providers. Changing `turbidity_interval_s` while the sampler runs keeps the
+schedule's start, so the next burst can begin part-way in, at 128 without its
+first second at 255, or be cut short; change it with the sampler off, or let
+one burst pass. Each entry to AUTO starts a burst at once.
 
 ### Impeller jams
 
@@ -422,9 +432,10 @@ The impeller runs closed-loop speed on its encoder. A jam shows without any
 tree logic: the firmware's stall latch brakes the board and latches a fault,
 which reads in `bread0/dcmt0/faults` and the FAULT flag, and the impeller's
 speed (`motor1_value`) reads 0 while its encoder count (`motor1_position`)
-stops advancing. The heater turns off with it. Clear the fault with
-`clear_faults`, release the brakes, and the tree drives the impeller again at
-its next write.
+stops advancing. The heater turns off with it, and the tree's refused writes
+put the run in FAULT (see "Heater"). Leave AUTO, clear the fault with
+`clear_faults`, release the brakes, and enter AUTO again: the fresh tree drives
+the impeller at its first tick.
 
 > **Parameters are not persisted.** Every value above reverts to the default in
 > this table whenever the runtime restarts — including across an upgrade. A
@@ -454,7 +465,7 @@ its next write.
 
 | Device       | Channel | Assignment                                     |
 | ------------ | ------- | ---------------------------------------------- |
-| dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 672 counts per turn |
+| dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 672 counts per output turn (`-DMOTOR1_CPR=672`) |
 | dcmt0 (0x14) | motor2  | Dose pump: `dose_*` schedule, open loop        |
 | dcmt1 (0x15) | motor1  | Turbidity motor: one burst per `turbidity_interval_s`, open loop |
 | dcmt1 (0x15) | motor2  | Sample pump: "Sample now" in automation, open loop |
