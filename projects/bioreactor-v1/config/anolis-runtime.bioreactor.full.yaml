@@ -83,9 +83,10 @@ automation:
   parameters:
     # The impeller, dcmt0 motor 1, in closed-loop speed with the bench's
     # feedforward (the tree sends it). The default is a speed tested on the
-    # bench. The ceiling keeps the impeller's PWM at or under 150, the limit
-    # Cam cleared: the feedforward gives target / 1.494 PWM and the PI trim
-    # adds at most 20, so 190 rpm is at most about 147.
+    # bench. The ceiling keeps the impeller's PWM at or under 150, the run's
+    # limit for this impeller: the feedforward gives target / 1.494 PWM and
+    # the PI trim adds at most 20, so 190 rpm is at most about 147. Speeds
+    # well under 100 are untested and get at most target / 1.494 + 20 PWM.
     - name: impeller_enable
       type: bool
       default: false
