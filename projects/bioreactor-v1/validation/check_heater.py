@@ -18,9 +18,10 @@ mode, then:
    both followed;
 4. leaves AUTO for MANUAL, and expects the heater left as it was;
 5. turns the heater off in AUTO, and expects it off;
-6. turns it back on, then turns the impeller off, then sets its speed to 0,
-   and expects the heater off each time and back on after: the tree heats
-   only while the impeller (dcmt0 motor 1, closed speed) stirs (#165). A
+6. turns it back on, then turns the impeller off, and expects the heater off
+   and back on after: the tree heats only while the impeller (dcmt0 motor 1,
+   closed speed) stirs (#165). Then sets the impeller's speed to 0, 29 and
+   201, and expects each refused: its range is the bench-tested 30-200. A
    braked impeller is the bench's to check: the mock DCMT never reports a
    brake engaged;
 7. enters FAULT, and expects the heater off.
@@ -270,10 +271,14 @@ def main() -> int:
             ok &= eventually("the impeller off turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
             api.set_param("impeller_enable", True)
             ok &= eventually("the impeller back on turns the heater back on", heater(api, "closed_loop", 50.0), 15)
-            api.set_param("impeller_rpm", 0)
-            ok &= eventually("an impeller speed of 0 turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
-            api.set_param("impeller_rpm", 60)
-            ok &= eventually("an impeller speed above 0 turns it back on", heater(api, "closed_loop", 50.0), 15)
+            for rpm in (0, 29, 201):
+                try:
+                    api.set_param("impeller_rpm", rpm)
+                    refused = False
+                except urllib.error.HTTPError:
+                    refused = True
+                print(f"{'PASS' if refused else 'FAIL'} an impeller speed of {rpm} is refused (bench-tested 30-200)")
+                ok &= refused
             api.mode("FAULT")
             ok &= eventually("FAULT turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
 

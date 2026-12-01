@@ -60,13 +60,12 @@
       </Fallback>
 
       <!--
-        The impeller runs while impeller_enable is on at a speed above 0: in
-        closed-loop speed on motor 1. Otherwise motor 1 is in open loop at 0.
+        The impeller runs while impeller_enable is on: in closed-loop speed on
+        motor 1 at impeller_rpm (30-200, the bench-tested range). Otherwise motor 1 is in open loop at 0.
       -->
       <Fallback name="impeller_on_or_off">
         <Sequence>
           <CheckBool value="{impeller_enable}" expected="true"/>
-          <ScriptCondition code="impeller_rpm &gt; 0"/>
           <Script code="impeller_on := true"/>
         </Sequence>
         <Script code="impeller_on := false"/>

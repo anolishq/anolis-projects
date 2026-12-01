@@ -73,19 +73,21 @@ automation:
   on_terminal: repeat
   parameters:
     # The impeller, dcmt0 motor 1, in closed-loop speed with the bench's
-    # feedforward (the tree sends it). The default is a speed tested on the
-    # bench. The ceiling keeps the impeller's PWM at or under 150, the run's
-    # limit for this impeller: the feedforward gives target / 1.494 PWM and
-    # the PI trim adds at most 20, so 190 rpm is at most about 147. Speeds
-    # well under 100 are untested and get at most target / 1.494 + 20 PWM.
+    # feedforward (the tree sends it). The range is what the bench tested
+    # with that feedforward, 30 to 200 rpm (feastorg/Slice_DCMT
+    # docs/bench/2026-12-01-rig-bring-up.md at 408ec63); below 30 is
+    # untested, so 0-29 is refused and impeller_enable stops it. At 200 rpm
+    # the impeller held PWM 136-148. The worst case is 200 / 1.494 plus the
+    # 20-PWM trim, about 154, over the run's 150 limit; that is accepted.
+    # Above 200 rpm needs the feedforward refitted over PWM 30-255 first.
     - name: impeller_enable
       type: bool
       default: false
     - name: impeller_rpm
       type: int64
-      default: 100
-      min: 0
-      max: 190
+      default: 190
+      min: 30
+      max: 200
     # The dosing pump, dcmt0 motor 2, open loop on its schedule, on/off at
     # PWM 255 (it barely turns at 60). dose_max_pulses_per_hour 0 means no
     # rate cap: an enabled pump runs its schedule.

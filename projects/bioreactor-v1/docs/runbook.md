@@ -381,7 +381,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | Parameter                   | Type  | Default | Description                           |
 | --------------------------- | ----- | ------- | ------------------------------------- |
 | `impeller_enable`           | bool  | false   | Enable the impeller (dcmt0 motor 1)   |
-| `impeller_rpm`              | int64 | 100     | Impeller speed in closed loop, 0–190 RPM. 190 keeps the impeller's PWM at or under 150 (see "Impeller speed loop"). 0 stops it in open loop |
+| `impeller_rpm`              | int64 | 190     | Impeller speed in closed loop, 30–200 RPM, the range tested with the feedforward (see "Impeller speed loop"). `impeller_enable` stops it |
 | `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
 | `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
 | `dose_interval_s`           | int64 | 900     | Interval between doses                |
@@ -440,13 +440,15 @@ one burst pass. Each entry to AUTO starts a burst at once.
 Before it sets dcmt0's motor modes, the tree sends `set_speed_ff` each time it
 writes the stirring state: static 0, 1.494 rpm per PWM (`rpm_per_pwm1_x1000`
 1494) and the PI trim bounded to ±20 PWM, motor 2 all zeros. These are the
-bench values that held 100 and 200 rpm within 5 % in 0.22 s. The firmware keeps
-them in RAM only, so a dcmt0 reset loses them until the tree's next write. The
-PWM is about `impeller_rpm / 1.494` plus at most 20, so the 190 rpm cap keeps
-it near 147, under the run's 150 limit. The same bound caps the drive at low
-speeds: 30 rpm gets at most about 40 PWM. Speeds well under 100 are untested;
-if the impeller cannot break free there, the stall latch faults dcmt0 (see
-"Impeller jams").
+bench values, recorded in feastorg/Slice_DCMT
+`docs/bench/2026-12-01-rig-bring-up.md` (at 408ec63): in the vessel they held 30, 50, 70,
+100 and 200 rpm, each within 5 % in 0.22 s, with no fault. `impeller_rpm`'s
+range is that tested 30–200. The firmware keeps them in RAM only, so a dcmt0
+reset loses them until the tree's next write. The PWM is about
+`impeller_rpm / 1.494` plus at most 20. At 200 rpm the bench held PWM 136–148;
+the worst case is about 154, over the run's 150 limit, which is accepted.
+Speeds above 200 rpm need the feedforward refitted over PWM 30–255 first, and
+speeds below 30 are untested.
 
 The dose pump (dcmt0 motor 2) runs on/off at PWM 255.
 
