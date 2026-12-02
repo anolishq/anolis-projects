@@ -102,8 +102,9 @@ operator:
       require:
         - { signal: bread0/dcmt1/motor2_brake, equals: false, message: "Release the sample pump's brake" }
   # After a watchdog-trip clear (anolis 0.10.1, workbench 0.31.0): a DCMT's
-  # trip engages both brakes, and nothing turns until they are released. The
-  # RLHT needs nothing after its clear.
+  # trip engages both brakes, and in MANUAL nothing turns until they are
+  # released; entering AUTO releases them. The RLHT needs nothing after its
+  # clear.
   trip_recovery:
     - device: bread0/dcmt0
       after_clear:
@@ -122,13 +123,10 @@ operator:
     start:
       enable: [impeller_enable, heater_enable, dose_enable, turbidity_enable]
       mode: AUTO
-      # dcmt0 drives the impeller (motor 1) and the dose pump (motor 2);
-      # dcmt1 the turbidity motor (motor 1). A motor whose brake is engaged
-      # does not turn.
-      require:
-        - { signal: bread0/dcmt0/motor1_brake, equals: false, message: "Release the impeller's brake", when: impeller_enable }
-        - { signal: bread0/dcmt0/motor2_brake, equals: false, message: "Release the dose pump's brake", when: dose_enable }
-        - { signal: bread0/dcmt1/motor1_brake, equals: false, message: "Release the turbidity motor's brake", when: turbidity_enable }
+      # No brake check: each entry to AUTO releases both DCMTs' brakes at
+      # its first write (docs/runbook.md, "FAULT and the e-stop brake the
+      # motors"). A firmware hold or latched fault refuses that release;
+      # clear it first.
     stop:
       disable: [impeller_enable, heater_enable, dose_enable, turbidity_enable]
       mode: IDLE

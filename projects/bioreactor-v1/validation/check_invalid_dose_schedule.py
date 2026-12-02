@@ -10,7 +10,9 @@ pump):
 1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
    closed speed at impeller_rpm and motor 2 at PWM 255, and the runtime's log
    to show set_brake(false, false), then set_speed_ff, succeeded before the
-   first set_motor_modes, the set_speed_ff with the
+   first set_motor_modes; and, after several keepalives, exactly one
+   set_brake success on each DCMT (the tree releases the brakes once per
+   entry to AUTO, not on every write); the set_speed_ff with the
    impeller_ff_* defaults (static 0, 1494, trim 20; motor 2 zeros); then sets
    impeller_ff_static_pwm 5, impeller_ff_rpm_per_pwm_x1000 1500 and
    impeller_ff_trim_pwm 25, and expects set_speed_ff sent again with them (the mock cannot read the
@@ -223,6 +225,20 @@ def main() -> int:
                 < calls.index("bread0/dcmt0/set_motor_modes")
             )
             print(f"{'PASS' if ff_first else 'FAIL'} set_brake, then set_speed_ff, succeeded before set_motor_modes ({calls[:5]})")
+            time.sleep(6)  # three 2 s keepalives
+            text = (workdir / "runtime.log").read_text()
+            counts = {
+                name: text.count(f"Call succeeded: bread0/{name}")
+                for name in ("dcmt0/set_brake", "dcmt1/set_brake", "dcmt0/set_open_loop", "dcmt1/set_open_loop")
+            }
+            once = (
+                counts["dcmt0/set_brake"] == 1
+                and counts["dcmt1/set_brake"] == 1
+                and counts["dcmt0/set_open_loop"] >= 3
+                and counts["dcmt1/set_open_loop"] >= 3
+            )
+            print(f"{'PASS' if once else 'FAIL'} each DCMT's brakes are released once, not on every write ({counts})")
+            ff_first &= once
             ff_first &= eventually(
                 "the brakes are released with set_brake(false, false)",
                 lambda: re.search(r"\[CallRouter\] call bread0/dcmt0 set_brake\(motor1_brake=false, motor2_brake=false\) .*: OK",
