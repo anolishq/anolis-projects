@@ -100,7 +100,11 @@ automation:
     # The impeller's speed-loop feedforward (set_speed_ff, motor 1): static
     # PWM, rpm per PWM x1000 and the PI trim's bound in PWM. The defaults
     # are the bench fit for this impeller in the vessel (the same bench
-    # record): static 0, 1.494 rpm per PWM, trim 20.
+    # record): static 0, 1.494 rpm per PWM, trim 20; trim 255 is no bound.
+    # impeller_rpm's range and PWM worst case above hold at these defaults.
+    # A wrong value can stall the impeller (the stall latch then brakes
+    # dcmt0 and the run faults) or overdrive it; change them only from a
+    # bench refit.
     - name: impeller_ff_static_pwm
       type: int64
       default: 0

@@ -31,7 +31,7 @@ board generation is a build flag and cannot be read over the bus.
 ## Behavior tree
 
 `behaviors/bioreactor_stir_dual_dosing.xml` — holds the impeller at `impeller_rpm` in closed-loop
-speed, runs the dose pump on its schedule and the turbidity motor in fixed bursts, runs the sample pump on
+speed, runs the dose pump on its schedule and the turbidity motor in timed bursts, runs the sample pump on
 "Sample now", and holds the heater only while the impeller stirs (see docs/runbook.md).
 
 ## Quick start

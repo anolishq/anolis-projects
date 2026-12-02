@@ -261,7 +261,7 @@ def main() -> int:
             api.set_param("heater_pad_kp_x1000", 30000)
             api.set_param("heater_pad_ki_x1000", 2000)
             ok &= eventually(
-                "new pad gains are sent at once (kp 30000, ki 2000 x1000)",
+                "new pad gains are sent (kp 30000, ki 2000 x1000)",
                 logged(log, seen, [
                     r"bread0/rlht0 set_pid_x1000\(kd1_x1000=0, kd2_x1000=0, ki1_x1000=2000, ki2_x1000=0, kp1_x1000=30000, kp2_x1000=0\) .*: OK",
                 ]),

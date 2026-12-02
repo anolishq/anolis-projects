@@ -505,10 +505,17 @@ defaults are the bench values, recorded in feastorg/Slice_DCMT
 `docs/bench/2026-12-01-rig-bring-up.md` (at 408ec63): in the vessel they held 30, 50, 70,
 100 and 200 rpm, each within 5 % in 0.22 s (by 200 ms RPM; 1.02 s by 1 s RPM),
 with no fault. `impeller_rpm`'s
-range is that tested 30–200. The firmware keeps them in RAM only, so a dcmt0
+range is that tested 30–200, with the default feedforward. The firmware keeps them in RAM only, so a dcmt0
 reset loses them until the tree's next write. The PWM is about
-`impeller_rpm / 1.494` plus at most 20. At 200 rpm the bench held PWM 136–148;
-the worst case is about 154, over the run's 150 limit, which is accepted.
+`impeller_rpm / 1.494` plus at most 20 at the defaults. At 200 rpm the bench
+held PWM 136–148; the worst case is about 154, over the run's 150 limit,
+which is accepted. A different feedforward changes all of that: too steep a
+slope or too small a trim leaves the impeller short of the PWM it needs, so
+it stalls, and the firmware's stall latch brakes dcmt0 and the run goes to
+FAULT (see "Impeller jams"); too shallow a slope drives it toward full PWM,
+which the trim cannot pull back and nothing refuses. `impeller_ff_trim_pwm`
+255 means no bound on the trim. Change the feedforward only from a bench
+refit.
 Speeds above 200 rpm need the feedforward refitted over PWM 30–255 first, and
 speeds below 30 are untested.
 

@@ -6,7 +6,7 @@
     - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
       (its encoder is on port 1); motor 2: the dosing pump, open loop, on
       its schedule
-    - dcmt1 motor 1: the turbidity sampler motor, one fixed burst every
+    - dcmt1 motor 1: the turbidity sampler motor, one 18.5 s burst every
       turbidity_interval_s; motor 2: the sample pump, one pulse per
       "Sample now" request
     - Hold the heater (rlht0) at a pad setpoint, or off, while the impeller
@@ -75,7 +75,8 @@
 
       <!--
         The impeller runs while impeller_enable is on: in closed-loop speed on
-        motor 1 at impeller_rpm (30-200, the bench-tested range). Otherwise motor 1 is in open loop at 0.
+        motor 1 at impeller_rpm (30-200, the range tested with the default
+        feedforward). Otherwise motor 1 is in open loop at 0.
       -->
       <Fallback name="impeller_on_or_off">
         <Sequence>

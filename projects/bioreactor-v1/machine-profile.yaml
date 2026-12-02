@@ -83,7 +83,7 @@ operator:
         - { parameter: dose_interval_s, label: Every, unit: s }
         - { parameter: dose_pulse_s, label: For, unit: s }
         - { parameter: dose_max_pulses_per_hour, label: Max doses per hour (0 = no limit) }
-    # A fixed 18.5 s burst per interval (docs/runbook.md, "Turbidity").
+    # One 18.5 s burst per interval (docs/runbook.md, "Turbidity").
     - group: Turbidity
       items:
         - { parameter: turbidity_enable, label: "On" }
