@@ -196,17 +196,25 @@ automation:
       default: 0.0
       min: 0.0
       max: 65.0
-    # The RLHT pad loop's gains, sent x1000 to set_pid_x1000 as they are:
-    # kp in ms of relay on-time per C, ki in ms per (C s) (Slice_RLHT's
-    # units). The defaults are kp 25.5 and ki 1.0.
-    - name: heater_pad_kp_x1000
+    # The RLHT pad loop's gains, sent x100 to set_pid_pct_x100 as they are:
+    # kp in % of the relay period per C, ki in % per (C s). The defaults,
+    # kp 50 and ki 0.5, are from a step sweep of this pad on the rig
+    # (feastorg/Slice_RLHT docs/bench/2026-12-01-pad-tuning.md at 7e36cb8;
+    # 10 s period, kd 0): at 28-40 C the last minute's mean pad reading was
+    # within 0.2 C of setpoint, the reading itself swinging about +/-0.7 C
+    # (mostly the MAX6675's 0.25 C steps), and upward steps overshot up to
+    # 1.0 C. kp 50 was the top of the grid, each hold was 3 minutes, and the
+    # vessel held about 8 L of water, not culture; another fill or stirring
+    # may change the losses. Needs Slice_RLHT from 8be2ca3, which advertises
+    # RLHT_CAP_PID_PERCENT.
+    - name: heater_pad_kp_pct_x100
       type: int64
-      default: 25500
+      default: 5000
       min: 0
       max: 65535
-    - name: heater_pad_ki_x1000
+    - name: heater_pad_ki_pct_x100
       type: int64
-      default: 1000
+      default: 50
       min: 0
       max: 65535
     # The culture loop (behaviors/, "The culture loop"; docs/runbook.md,
