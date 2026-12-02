@@ -153,11 +153,9 @@ when it kept one.
   give it a few minutes, then calibrate. `calibrate` runs at the default
   compensation (20 °C, salinity 0, 101.3 kPa), as the datasheet expects, then
   sends back the compensation set before (anolis-provider-ezo 0.6.0+).
-- Compensation: the tree sets both probes to `compensation_temp_c` on the first
-  entry to AUTO after the runtime starts and whenever the value changes,
-  replacing any value set by hand in MANUAL. A later entry to AUTO does not send
-  it, so a value set by hand stays until `compensation_temp_c` changes or the
-  runtime restarts.
+- Compensation: the tree sets both probes to `compensation_temp_c` on each
+  entry to AUTO and whenever the value changes, replacing any value set by hand
+  in MANUAL.
 
 **Check the result.**
 
@@ -486,7 +484,7 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `culture_kp`                | double | 10.0   | Pad °C per °C of `t1_c` error, 0–50 |
 | `culture_ki_per_h`          | double | 2.0    | Pad °C per °C of `t1_c` error per hour, 0–100 |
 | `culture_interval_s`        | int64 | 60      | How often the culture loop sets the pad, 5–600 s |
-| `compensation_temp_c`       | double | 25.0   | Temperature the pH and DO probes compensate for, 0–100 °C; sent on the first entry to AUTO after the runtime starts and on change |
+| `compensation_temp_c`       | double | 25.0   | Temperature the pH and DO probes compensate for, 0–100 °C; sent on each entry to AUTO and on change |
 | `command_keepalive_s`       | int64 | 30      | Keepalive interval for motor and heater commands |
 | `command_min_spacing_ms`    | int64 | 500     | Minimum spacing between commands      |
 
@@ -529,10 +527,11 @@ schedule's start, so the next burst can begin part-way in, at
 `turbidity_run_pwm` without its first second at `turbidity_kick_pwm`, or be
 cut short; change it with the sampler off, or let
 one burst pass. Each entry to AUTO starts a burst at once, after the pH and
-DO compensation calls, which take seconds on the rig: the tree sends them
-first, so they don't hold the first second at `turbidity_kick_pwm`. A slow
-call during a later kick, such as compensation after a change of
-`compensation_temp_c`, still holds it until the next tick.
+DO compensation calls, which take seconds on the rig. The tree sends them
+before any motor or heater write, so on AUTO entry the burst and the dosing
+schedule start after them. A slow call during a later kick or dose pulse
+still holds it until the next tick: compensation after a change of
+`compensation_temp_c`, or its resend after a failed call.
 
 ### Impeller speed loop
 

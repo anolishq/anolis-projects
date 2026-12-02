@@ -18,9 +18,10 @@ mode, as check_invalid_dose_schedule.py does, with the runtime polling every
 3. expects no second burst before the interval, and the sample pump
    (motor 2) at 0 throughout;
 4. disables it mid-burst and expects motor 1 at 0.
-5. back in MANUAL, with the sampler enabled and a new compensation
-   temperature, enters AUTO and expects both set_compensation calls before
-   the burst's kick: they can take seconds, and must not stretch it.
+5. back in MANUAL, with the sampler enabled, a new compensation temperature
+   and a new impeller speed, enters AUTO and expects both set_compensation
+   calls to succeed before the impeller's set_setpoint and the burst's kick:
+   they can take seconds, and must come before every motor write.
 
 Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
 
@@ -116,25 +117,29 @@ def main() -> int:
             api.set_param("turbidity_enable", False)
             ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
 
-            # On AUTO entry the pH and DO compensation calls go out before the
-            # burst's window first ticks: on the rig they take seconds, and
-            # after the kick they held it at 255 for 6.5 s. A new temperature
-            # makes the router log them again.
+            # On AUTO entry the pH and DO compensation calls go out before any
+            # motor write, and so before the dose and turbidity windows first
+            # tick: on the rig they take seconds, and after the kick they held
+            # it at 255 for 6.5 s. A new temperature and impeller speed make
+            # the router log those calls again; the log is read up to here
+            # first, so a tick still running as MANUAL lands can't hide them.
             api.post("/v0/mode", {"mode": "MANUAL"})
-            api.set_param("compensation_temp_c", 30.0)
-            api.set_param("turbidity_enable", True)
             calls = Log(log_path)
             calls.calls()
+            api.set_param("compensation_temp_c", 30.0)
+            api.set_param("impeller_rpm", 90)
+            api.set_param("turbidity_enable", True)
             api.post("/v0/mode", {"mode": "AUTO"})
             ok &= eventually(
-                "on AUTO entry: compensation, then the kick",
+                "on AUTO entry: compensation, then the impeller, then the kick",
                 logged(
                     calls,
                     [],
                     [
-                        r"ezo0/ph0 set_compensation\(.*30",
-                        r"ezo0/do0 set_compensation\(.*30",
-                        r"bread0/dcmt1 set_open_loop\(.*=200\b",
+                        r"ezo0/ph0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
+                        r"ezo0/do0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
+                        r"bread0/dcmt0 set_setpoint\(.*motor1_target=90\b.*: OK",
+                        r"bread0/dcmt1 set_open_loop\(.*motor1_pwm=200\b.*: OK",
                     ],
                 ),
                 10,

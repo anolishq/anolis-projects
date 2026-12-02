@@ -63,6 +63,34 @@
       <GetParameterInt64 param="command_min_spacing_ms" value="{command_min_spacing_ms}"/>
 
       <!--
+        pH and DO temperature compensation, set to compensation_temp_c on
+        each entry to AUTO and whenever it changes, with no keepalive. The
+        EZO provider sends the values again itself when a probe loses power.
+        `sent` is both calls, so a failed one is sent again, on the next tick
+        after min_spacing_ms. They come before every motor and heater write
+        and every pulse window: they take seconds on the rig, and a window
+        starts its clock on its first tick, so on AUTO entry the dosing and
+        turbidity schedules start after them. A slow write on a later tick (a
+        new compensation_temp_c, or a resend after a failure) still holds a
+        running pulse until the next tick.
+      -->
+      <BuildArgsJson arg1_name="temperature_c" arg1_type="double" arg1_num="{compensation_temp_c}" json="{compensation_args}"/>
+      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" sent="{compensation_sent}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
+      <Fallback name="write_compensation_if_emit">
+        <Sequence>
+          <CheckBool value="{compensation_emit}" expected="true"/>
+          <ForceSuccess>
+            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_ph_ok}"/>
+          </ForceSuccess>
+          <ForceSuccess>
+            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_do_ok}"/>
+          </ForceSuccess>
+          <Script code="compensation_sent := compensation_ph_ok &amp;&amp; compensation_do_ok"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+
+      <!--
         Once per entry to AUTO (each entry builds the tree afresh), the first
         successful write to each DCMT releases both its brakes, which the
         FAULT hook and the e-stop safe state engage. Later writes leave the
@@ -162,31 +190,6 @@
           <CallDevice device_handle="bread0/dcmt0" function_name="set_mode" args="{dcmt0_off_mode_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_off_open_loop_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_off_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
-        </Sequence>
-        <AlwaysSuccess/>
-      </Fallback>
-
-      <!--
-        pH and DO temperature compensation, set to compensation_temp_c on
-        each entry to AUTO and whenever it changes, with no keepalive. The
-        EZO provider sends the values again itself when a probe loses power.
-        `sent` is both calls, so a failed one is sent again. They come before
-        the turbidity sampler: they take seconds on the rig, and on AUTO entry
-        the burst's window then starts after them, so they don't hold its
-        first-second kick.
-      -->
-      <BuildArgsJson arg1_name="temperature_c" arg1_type="double" arg1_num="{compensation_temp_c}" json="{compensation_args}"/>
-      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" sent="{compensation_sent}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
-      <Fallback name="write_compensation_if_emit">
-        <Sequence>
-          <CheckBool value="{compensation_emit}" expected="true"/>
-          <ForceSuccess>
-            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_ph_ok}"/>
-          </ForceSuccess>
-          <ForceSuccess>
-            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_do_ok}"/>
-          </ForceSuccess>
-          <Script code="compensation_sent := compensation_ph_ok &amp;&amp; compensation_do_ok"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>

@@ -265,8 +265,7 @@ automation:
       min: 5
       max: 600
     # The temperature the pH and DO probes compensate for: the culture's.
-    # Sent on the first entry to AUTO after the runtime starts, and whenever
-    # it changes.
+    # Sent on each entry to AUTO, and whenever it changes.
     - name: compensation_temp_c
       type: double
       default: 25.0
