@@ -396,7 +396,8 @@ integral's time constant at 5 hours. TC1 reads in 0.25 °C steps, so each
 step moves the pad setpoint about 2.5 °C at `culture_kp` 10; expect
 `setpoint1_c` to move by that much from one interval to the next while the
 liquid itself barely moves. With the percent pad gains, `t2_c` follows each
-step within seconds, overshooting up to about 1 °C. On the first run, watch `setpoint1_c` and `t1_c`
+upward step within seconds, overshooting up to about 1 °C, and cools back
+from a downward one over a minute or two: the heater can't cool. On the first run, watch `setpoint1_c` and `t1_c`
 in telemetry. Set the guard's `--pad-max` at about `heater_pad_max_c` + 15 and
 `--liquid-max` a few degrees above the target (see "The guard").
 `validation/check_culture_loop.py` checks the arithmetic, the bounds, the

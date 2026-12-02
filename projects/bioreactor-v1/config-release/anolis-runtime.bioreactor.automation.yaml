@@ -205,7 +205,7 @@ automation:
     # (mostly the MAX6675's 0.25 C steps), and upward steps overshot up to
     # 1.0 C. kp 50 was the top of the grid, each hold was 3 minutes, and the
     # vessel held about 8 L of water, not culture; another fill or stirring
-    # changes the losses. Needs Slice_RLHT from 8be2ca3, which advertises
+    # may change the losses. Needs Slice_RLHT from 8be2ca3, which advertises
     # RLHT_CAP_PID_PERCENT.
     - name: heater_pad_kp_pct_x100
       type: int64
