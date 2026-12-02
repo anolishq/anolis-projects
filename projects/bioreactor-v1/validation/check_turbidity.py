@@ -18,6 +18,10 @@ mode, as check_invalid_dose_schedule.py does, with the runtime polling every
 3. expects no second burst before the interval, and the sample pump
    (motor 2) at 0 throughout;
 4. disables it mid-burst and expects motor 1 at 0.
+5. back in MANUAL, with the sampler enabled, a new compensation temperature
+   and a new impeller speed, enters AUTO and expects both set_compensation
+   calls to succeed before the impeller's set_setpoint and the burst's kick:
+   they can take seconds, and must come before every motor write.
 
 Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
 
@@ -37,6 +41,7 @@ import tempfile
 import time
 
 from check_invalid_dose_schedule import TREE, Api, eventually, stays, write_configs
+from check_heater import Log, logged
 
 
 def main() -> int:
@@ -51,7 +56,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="bioreactor-turbidity-check-") as tmp:
         workdir = pathlib.Path(tmp)
         config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree, poll_ms=200)
-        log = (workdir / "runtime.log").open("w")
+        log_path = workdir / "runtime.log"
+        log = log_path.open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)
         motor1 = lambda: api.motor("dcmt1", "motor1_value")  # noqa: E731
@@ -110,6 +116,35 @@ def main() -> int:
             ok &= eventually("the next burst starts at the interval", lambda: motor1() == 200 or motor1() == 150, 35)
             api.set_param("turbidity_enable", False)
             ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
+
+            # On AUTO entry the pH and DO compensation calls go out before the
+            # impeller's and the turbidity sampler's writes: on the rig they
+            # take seconds, and after the kick they held it at 255 for 6.5 s.
+            # This checks the order of the calls; it does not see where the
+            # dose window ticks. A new temperature and impeller speed make
+            # the router log those calls again; the log is read up to here
+            # first, so a tick still running as MANUAL lands can't hide them.
+            api.post("/v0/mode", {"mode": "MANUAL"})
+            calls = Log(log_path)
+            calls.calls()
+            api.set_param("compensation_temp_c", 30.0)
+            api.set_param("impeller_rpm", 90)
+            api.set_param("turbidity_enable", True)
+            api.post("/v0/mode", {"mode": "AUTO"})
+            ok &= eventually(
+                "on AUTO entry: compensation, then the impeller, then the kick",
+                logged(
+                    calls,
+                    [],
+                    [
+                        r"ezo0/ph0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
+                        r"ezo0/do0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
+                        r"bread0/dcmt0 set_setpoint\(.*motor1_target=90\b.*: OK",
+                        r"bread0/dcmt1 set_open_loop\(.*motor1_pwm=200\b.*: OK",
+                    ],
+                ),
+                10,
+            )
             return 0 if ok else 1
         finally:
             proc.terminate()
