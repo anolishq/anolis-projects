@@ -265,8 +265,10 @@ box's label before sending.
    different selection while that channel's loop runs with a setpoint, which
    is why this step comes before 4 and 5; resending the selection in force is
    accepted.
-3. `set_pid_x1000`: `kp1_x1000` 25500, `ki1_x1000` 1000, `kd1_x1000` 0, and 0
-   for all three channel 2 gains (kp 25.5, ki 1.0, as before; bread 0.14.0).
+3. `set_pid_x1000`: `kp1_x1000` = `heater_pad_kp_x1000` (25500 by default),
+   `ki1_x1000` = `heater_pad_ki_x1000` (1000), `kd1_x1000` 0, and 0 for all
+   three channel 2 gains. Slice_RLHT's gains are ms of relay on-time: kp in
+   ms per °C, ki in ms per (°C·s).
 4. `set_mode`: `closed_loop`.
 5. `set_setpoints`: `setpoint1_c` = the pad setpoint, `setpoint2_c` 0.
 
@@ -426,6 +428,9 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | --------------------------- | ----- | ------- | ------------------------------------- |
 | `impeller_enable`           | bool  | false   | Enable the impeller (dcmt0 motor 1)   |
 | `impeller_rpm`              | int64 | 190     | Impeller speed in closed loop, 30–200 RPM, the range tested with the feedforward (see "Impeller speed loop"). `impeller_enable` stops it |
+| `impeller_ff_static_pwm`    | int64 | 0       | Impeller feedforward static PWM, 0–255 (see "Impeller speed loop") |
+| `impeller_ff_rpm_per_pwm_x1000` | int64 | 1494 | Impeller feedforward rpm per PWM x1000, 0–65535 |
+| `impeller_ff_trim_pwm`      | int64 | 20      | Bound on the impeller speed loop's PI trim, PWM 0–255 |
 | `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
 | `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
 | `dose_interval_s`           | int64 | 900     | Interval between doses                |
@@ -433,11 +438,15 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `dose_max_pulses_per_hour`  | int64 | 0       | Rate cap for dosing (0 = unlimited)   |
 | `turbidity_enable`          | bool  | false   | Enable the turbidity sampler (dcmt1 motor 1) |
 | `turbidity_interval_s`      | int64 | 900     | Interval between turbidity bursts, 60–86400 s (see "Turbidity") |
+| `turbidity_kick_pwm`        | int64 | 255     | Turbidity motor PWM for each burst's first second, 0–255 |
+| `turbidity_run_pwm`         | int64 | 128     | Turbidity motor PWM for the rest of the burst, 0–255; it needs about 128 to move |
 | `sample_requests`           | int64 | 0       | "Sample now" counter: each increase runs one sample pulse |
 | `sample_request_delay_s`    | int64 | 0       | Delay from a "Sample now" press to its pulse |
 | `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
 | `heater_enable`             | bool  | false   | Hold the heater at the pad setpoint while the impeller stirs; off turns the heater off (see "Heater") |
 | `heater_pad_setpoint_c`     | double | 0.0    | Pad setpoint, 0–65 °C; 0 is off. The liquid settles well below it. With the culture loop on, the fallback while `t1_c` does not read OK |
+| `heater_pad_kp_x1000`       | int64 | 25500   | RLHT pad loop kp x1000, ms of relay on-time per °C, 0–65535 |
+| `heater_pad_ki_x1000`       | int64 | 1000    | RLHT pad loop ki x1000, ms per (°C·s), 0–65535 |
 | `heater_culture_loop`       | bool  | false   | Set the pad setpoint from the liquid thermocouple (see "Culture loop") |
 | `culture_setpoint_c`        | double | 23.0   | The `t1_c` reading the culture loop holds, 0–45 °C, compared with `t1_c` as reported; also the pad setpoint's floor |
 | `heater_pad_max_c`          | double | 30.0   | The culture loop's highest pad setpoint, 0–65 °C; keep it a few degrees above the pad the target needs |
@@ -470,27 +479,29 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 ### Turbidity
 
 `turbidity_enable` runs the turbidity motor (dcmt1 motor 1) in one burst every
-`turbidity_interval_s`, from the first tick it is enabled: PWM 255 for the
-first second, to break the motor free, then 128 until 18.5 s, then off. The
-motor needs about 50 % duty (PWM 128) or more to move, and only whines at 60,
-so do not lower the 128. The burst's shape is fixed in the tree; only the
-interval is a parameter. The
+`turbidity_interval_s`, from the first tick it is enabled:
+`turbidity_kick_pwm` (255) for the first second, to break the motor free,
+then `turbidity_run_pwm` (128) until 18.5 s, then off. The motor needs about
+50 % duty (PWM 128) or more to move, and only whines at 60, so do not set
+`turbidity_run_pwm` lower. The burst's timing is fixed in the tree. The
 sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 `bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
 The other three input pins are listed in the runtime config's
 `health.excluded_signals`, so their `QUALITY_UNKNOWN` does not mark dcmt1
 stale. `validation/check_turbidity.py` times one burst against the mock
 providers. Changing `turbidity_interval_s` while the sampler runs keeps the
-schedule's start, so the next burst can begin part-way in, at 128 without its
-first second at 255, or be cut short; change it with the sampler off, or let
+schedule's start, so the next burst can begin part-way in, at
+`turbidity_run_pwm` without its first second at `turbidity_kick_pwm`, or be
+cut short; change it with the sampler off, or let
 one burst pass. Each entry to AUTO starts a burst at once.
 
 ### Impeller speed loop
 
 Before it sets dcmt0's motor modes, the tree sends `set_speed_ff` each time it
-writes the stirring state: static 0, 1.494 rpm per PWM (`rpm_per_pwm1_x1000`
-1494) and the PI trim bounded to ±20 PWM, motor 2 all zeros. These are the
-bench values, recorded in feastorg/Slice_DCMT
+writes the stirring state: motor 1's from `impeller_ff_static_pwm` (0),
+`impeller_ff_rpm_per_pwm_x1000` (1494, 1.494 rpm per PWM) and
+`impeller_ff_trim_pwm` (the PI trim's bound, 20 PWM), motor 2 all zeros. The
+defaults are the bench values, recorded in feastorg/Slice_DCMT
 `docs/bench/2026-12-01-rig-bring-up.md` (at 408ec63): in the vessel they held 30, 50, 70,
 100 and 200 rpm, each within 5 % in 0.22 s (by 200 ms RPM; 1.02 s by 1 s RPM),
 with no fault. `impeller_rpm`'s
@@ -525,9 +536,8 @@ the impeller at its first tick.
 >
 > The *current* value of every parameter, and whether it is a default or an
 > operator value, is in `GET /v0/parameters`. While in AUTO, the behaviour tree
-> logs the three numeric parameters it reads with `GetParameter`
-> (`impeller_rpm`, `heater_pad_setpoint_c`, `compensation_temp_c`) on every
-> tick, but at debug level only (anolishq/anolis#612), so with this config's
+> logs each parameter it reads with `GetParameter` on every tick, but at
+> debug level only (anolishq/anolis#612), so with this config's
 > `logging: level: info` no such line appears. Parameters read with
 > `GetParameterBool` or `GetParameterInt64` are not logged at all.
 
