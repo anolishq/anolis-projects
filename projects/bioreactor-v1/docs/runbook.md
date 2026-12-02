@@ -331,7 +331,8 @@ a fixed pad. It still closes the RLHT's loop on the pad; it sets that loop's
 setpoint itself, every `culture_interval_s` (60 s). `culture_setpoint_c` is
 compared with `t1_c` as reported, with no correction: if `t1_c` reads off
 the liquid's true temperature (see "Reading the liquid temperature"), set
-the setpoint accordingly.
+the setpoint accordingly: on a board that reads 1 °C high, set it 1 °C above
+the liquid temperature you want.
 
 - the pad setpoint is `culture_setpoint_c + culture_kp × error + integral`,
   where the error is `culture_setpoint_c` less `t1_c`, and the integral grows
@@ -440,8 +441,8 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `heater_culture_loop`       | bool  | false   | Set the pad setpoint from the liquid thermocouple (see "Culture loop") |
 | `culture_setpoint_c`        | double | 23.0   | The `t1_c` reading the culture loop holds, 0–45 °C, compared with `t1_c` as reported; also the pad setpoint's floor |
 | `heater_pad_max_c`          | double | 30.0   | The culture loop's highest pad setpoint, 0–65 °C; keep it a few degrees above the pad the target needs |
-| `culture_kp`                | double | 10.0   | Pad °C per °C of liquid error, 0–50 |
-| `culture_ki_per_h`          | double | 2.0    | Pad °C per °C of liquid error per hour, 0–100 |
+| `culture_kp`                | double | 10.0   | Pad °C per °C of `t1_c` error, 0–50 |
+| `culture_ki_per_h`          | double | 2.0    | Pad °C per °C of `t1_c` error per hour, 0–100 |
 | `culture_interval_s`        | int64 | 60      | How often the culture loop sets the pad, 5–600 s |
 | `compensation_temp_c`       | double | 25.0   | Temperature the pH and DO probes compensate for, 0–100 °C; sent on the first entry to AUTO after the runtime starts and on change |
 | `command_keepalive_s`       | int64 | 30      | Keepalive interval for motor and heater commands |

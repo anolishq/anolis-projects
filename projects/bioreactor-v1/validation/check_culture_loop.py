@@ -105,7 +105,7 @@ def main() -> int:
             ok &= eventually("loop on: 26 + 10 x (26 - 25) = 36 C", on(36.0), 15)
 
             api.set_param("culture_setpoint_c", 20.0)
-            ok &= eventually("a liquid above the setpoint holds the pad at the setpoint (20 C)", on(20.0), 15)
+            ok &= eventually("t1_c above the setpoint holds the pad at the setpoint (20 C)", on(20.0), 15)
 
             api.set_param("heater_pad_max_c", 33.0)
             api.set_param("culture_setpoint_c", 30.0)
