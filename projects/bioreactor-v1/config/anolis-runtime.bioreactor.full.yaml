@@ -359,6 +359,15 @@ automation:
             args:
               motor1_pwm: 0
               motor2_pwm: 0
+          # Then brake both motors, so they are held, not coasting. The tree
+          # releases a DCMT's brakes before it drives it again, at the next
+          # entry to AUTO; the firmware refuses that release while one of its
+          # own latches holds, until clear_faults or the release.
+          - device_handle: bread0/dcmt0
+            function_name: set_brake
+            args:
+              motor1_brake: true
+              motor2_brake: true
           - device_handle: bread0/dcmt1
             function_name: set_mode
             args:
@@ -368,6 +377,11 @@ automation:
             args:
               motor1_pwm: 0
               motor2_pwm: 0
+          - device_handle: bread0/dcmt1
+            function_name: set_brake
+            args:
+              motor1_brake: true
+              motor2_brake: true
           - device_handle: bread0/rlht0
             function_name: set_setpoints
             args:
@@ -407,6 +421,15 @@ safety:
         args:
           motor1_pwm: 0
           motor2_pwm: 0
+      # Then brake both motors, so they are held, not coasting. Slice_DCMT
+      # always accepts engaging a brake, even under its own e-stop or
+      # watchdog hold. In AUTO the tree releases them before it drives a
+      # motor again; in MANUAL, release them with set_brake(false, false).
+      - device_handle: bread0/dcmt0
+        function_name: set_brake
+        args:
+          motor1_brake: true
+          motor2_brake: true
       - device_handle: bread0/dcmt1
         function_name: set_mode
         args:
@@ -416,6 +439,11 @@ safety:
         args:
           motor1_pwm: 0
           motor2_pwm: 0
+      - device_handle: bread0/dcmt1
+        function_name: set_brake
+        args:
+          motor1_brake: true
+          motor2_brake: true
       # The heater (bread0/rlht0): three calls, each one safe if another is
       # lost. set_setpoints 0/0 turns a closed-loop heater off on Slice_RLHT
       # firmware from 16a04dd on, where a setpoint <= 0 means off; on earlier

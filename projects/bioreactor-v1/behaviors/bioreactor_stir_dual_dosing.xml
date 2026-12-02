@@ -63,6 +63,18 @@
       <GetParameterInt64 param="command_min_spacing_ms" value="{command_min_spacing_ms}"/>
 
       <!--
+        Once per entry to AUTO (each entry builds the tree afresh), the first
+        successful write to each DCMT releases both its brakes, which the
+        FAULT hook and the e-stop safe state engage. Later writes leave the
+        brakes alone, so a brake the firmware engages during the run (its
+        e-stop, watchdog or stall latch) stays on until an operator leaves
+        AUTO and enters it again: releasing a hold resumes nothing.
+      -->
+      <RunOnce then_skip="false">
+        <Script code="dcmt0_released := false; dcmt1_released := false"/>
+      </RunOnce>
+
+      <!--
         The dosing schedule. A schedule the window refuses (a pulse not
         shorter than its interval) fails it, even with dosing disabled; the
         second, disabled window then turns the pump off, so the motor writes
@@ -98,7 +110,12 @@
 
       <!--
         dcmt0, each emit, stopping at the first failure; `sent` is the last
-        call, so a failure anywhere sends the whole set again. The modes go
+        call, so a failure anywhere sends the whole set again. The first set
+        after entering AUTO starts by releasing both brakes (see above); in
+        AUTO a motor the tree is not driving sits in open loop at 0. The
+        firmware refuses that release while its own e-stop or watchdog hold
+        or a latched fault is in force, and the set then fails as any refused
+        write does. The modes go
         first: SET_OPEN_LOOP refuses a nonzero PWM for a motor in a closed
         loop, so motor 1 always gets 0 there.
         Stirring: the speed loop's feedforward first (bread 0.16.0), then motor 1
@@ -113,6 +130,14 @@
         <Sequence name="dcmt0_stirring">
           <CheckBool value="{dcmt0_emit}" expected="true"/>
           <CheckBool value="{impeller_on}" expected="true"/>
+          <Fallback name="release_dcmt0_brakes_once">
+            <ScriptCondition code="dcmt0_released == true"/>
+            <Sequence>
+              <BuildArgsJson arg1_name="motor1_brake" arg1_type="bool" arg1_bool="false" arg2_name="motor2_brake" arg2_type="bool" arg2_bool="false" json="{dcmt0_release_args}"/>
+              <CallDevice device_handle="bread0/dcmt0" function_name="set_brake" args="{dcmt0_release_args}" reason="{dcmt0_emit_reason}"/>
+              <Script code="dcmt0_released := true"/>
+            </Sequence>
+          </Fallback>
           <BuildArgsJson arg1_name="static1" arg1_type="int64" arg1_num="{impeller_ff_static_pwm}" arg2_name="rpm_per_pwm1_x1000" arg2_type="int64" arg2_num="{impeller_ff_rpm_per_pwm_x1000}" arg3_name="trim1" arg3_type="int64" arg3_num="{impeller_ff_trim_pwm}" arg4_name="static2" arg4_type="int64" arg4_num="0" arg5_name="rpm_per_pwm2_x1000" arg5_type="int64" arg5_num="0" arg6_name="trim2" arg6_type="int64" arg6_num="0" json="{dcmt0_ff_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_speed_ff" args="{dcmt0_ff_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="motor1_mode" arg1_type="string" arg1_str="closed_speed" arg2_name="motor2_mode" arg2_type="string" arg2_str="open_loop" json="{dcmt0_mode_args}"/>
@@ -125,6 +150,14 @@
         <Sequence name="dcmt0_not_stirring">
           <CheckBool value="{dcmt0_emit}" expected="true"/>
           <CheckBool value="{impeller_on}" expected="false"/>
+          <Fallback name="release_dcmt0_brakes_once">
+            <ScriptCondition code="dcmt0_released == true"/>
+            <Sequence>
+              <BuildArgsJson arg1_name="motor1_brake" arg1_type="bool" arg1_bool="false" arg2_name="motor2_brake" arg2_type="bool" arg2_bool="false" json="{dcmt0_release_args}"/>
+              <CallDevice device_handle="bread0/dcmt0" function_name="set_brake" args="{dcmt0_release_args}" reason="{dcmt0_emit_reason}"/>
+              <Script code="dcmt0_released := true"/>
+            </Sequence>
+          </Fallback>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{dcmt0_off_mode_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_mode" args="{dcmt0_off_mode_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_off_open_loop_args}"/>
@@ -185,6 +218,14 @@
       <Fallback name="write_dcmt1_if_emit">
         <Sequence>
           <CheckBool value="{dcmt1_emit}" expected="true"/>
+          <Fallback name="release_dcmt1_brakes_once">
+            <ScriptCondition code="dcmt1_released == true"/>
+            <Sequence>
+              <BuildArgsJson arg1_name="motor1_brake" arg1_type="bool" arg1_bool="false" arg2_name="motor2_brake" arg2_type="bool" arg2_bool="false" json="{dcmt1_release_args}"/>
+              <CallDevice device_handle="bread0/dcmt1" function_name="set_brake" args="{dcmt1_release_args}" reason="{dcmt1_emit_reason}"/>
+              <Script code="dcmt1_released := true"/>
+            </Sequence>
+          </Fallback>
           <CallDevice device_handle="bread0/dcmt1" function_name="set_open_loop" args="{dcmt1_open_loop_args}" reason="{dcmt1_emit_reason}" success="{dcmt1_sent}"/>
         </Sequence>
         <AlwaysSuccess/>

@@ -430,8 +430,8 @@ runs again with `--with-observability`, Signal History refreshes every 30 s,
 the automation tree's result is logged once rather than on every tick, run
 records are synced to storage before the API answers, a write InfluxDB rejects
 is dropped rather than retried, a device call automation keeps failing puts the
-runtime in FAULT (three in a row by default; a dose pump left braked in AUTO
-now faults after three refused pulses, and since anolis 0.18.0 a refused send
+runtime in FAULT (three in a row by default; a dose-pump write refused three
+times in AUTO now faults, and since anolis 0.18.0 a refused send
 is retried about every 500 ms, so that is within a couple of seconds), and the operator panel's
 `experiment` is now `run`: with workbench 0.29.0, Start run runs the groups
 ticked On and no longer switches them on itself, and from anolis 0.10.0 the
