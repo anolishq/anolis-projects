@@ -67,7 +67,7 @@
         each entry to AUTO and whenever it changes, with no keepalive. The
         EZO provider sends the values again itself when a probe loses power.
         `sent` is both calls, so a failed one is sent again, on the next tick
-        after min_spacing_ms. They come before every motor and heater write
+        after min_spacing_ms (1 s when it is 0). They come before every motor and heater write
         and every pulse window: they take seconds on the rig, and a window
         starts its clock on its first tick, so on AUTO entry the dosing and
         turbidity schedules start after them. A slow write on a later tick (a

@@ -117,10 +117,11 @@ def main() -> int:
             api.set_param("turbidity_enable", False)
             ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
 
-            # On AUTO entry the pH and DO compensation calls go out before any
-            # motor write, and so before the dose and turbidity windows first
-            # tick: on the rig they take seconds, and after the kick they held
-            # it at 255 for 6.5 s. A new temperature and impeller speed make
+            # On AUTO entry the pH and DO compensation calls go out before the
+            # impeller's and the turbidity sampler's writes: on the rig they
+            # take seconds, and after the kick they held it at 255 for 6.5 s.
+            # This checks the order of the calls; it does not see where the
+            # dose window ticks. A new temperature and impeller speed make
             # the router log those calls again; the log is read up to here
             # first, so a tick still running as MANUAL lands can't hide them.
             api.post("/v0/mode", {"mode": "MANUAL"})
