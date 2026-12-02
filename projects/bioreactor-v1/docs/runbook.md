@@ -512,8 +512,10 @@ held PWM 136–148; the worst case is about 154, over the run's 150 limit,
 which is accepted. A different feedforward changes all of that. If the
 feedforward plus the trim falls short of the PWM the impeller needs to turn
 (too steep a slope, or a slope of 0, which is no speed term, with a small
-static and trim), it stalls: the firmware's stall latch brakes both dcmt0
-motors and the run goes to FAULT (see "Impeller jams"). If the slope is too
+nonzero static or trim), it stalls: the firmware's stall latch brakes both
+dcmt0 motors and the run goes to FAULT (see "Impeller jams"). With all three
+at 0 there is no drive at all: the impeller stays still and nothing faults,
+since the stall latch watches only a nonzero drive. If the slope is too
 shallow, the feedforward overshoots, and when the excess is more than the
 trim's bound the loop cannot pull it back, so the impeller runs fast toward
 full PWM and nothing refuses it. `impeller_ff_trim_pwm` 255 means no bound
