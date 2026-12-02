@@ -219,7 +219,7 @@ refusals put the run in FAULT within about a second of the next write:
 at most `command_keepalive_s` after the hold. Recovery is outside AUTO, where
 the BLOCK gating policy lets the operator call: leave AUTO, clear the trip or
 fault, and enter AUTO again. Each entry to AUTO starts the tree afresh, and
-each of its DCMT writes starts by releasing that board's brakes, so its first
+its first write to each DCMT starts by releasing that board's brakes, so its first
 tick drives the impeller at `impeller_rpm` again, and the heater comes back on
 once the impeller turns. The firmware refuses that release while its hold or
 latched fault is still in force, so clear it first. The tree releases the
@@ -228,10 +228,12 @@ run (its e-stop, watchdog or stall latch) stays on, even after the hold
 lifts, until an operator leaves AUTO and enters it again. Releasing a hold
 resumes nothing.
 
-**FAULT and the e-stop brake the motors.** The `* -> FAULT` hook and the
-software e-stop's safe state stop both DCMTs (open loop, PWM 0) and then
+**FAULT, the e-stop and startup brake the motors.** The `* -> FAULT` hook
+and the software safe state stop both DCMTs (open loop, PWM 0) and then
 engage all four brakes, so the impeller and the pumps are held, not
-coasting. Slice_DCMT accepts engaging a brake even under its own hold. In
+coasting. The runtime runs that safe state on the software e-stop, at every
+start (`safety.on_startup`), and when a device comes back, so after a reboot,
+an upgrade or a runtime restart the motors are braked. Slice_DCMT accepts engaging a brake even under its own hold. In
 MANUAL the brakes stay engaged until an operator releases them
 (`set_brake(false, false)`). Entering AUTO releases them: the tree's first
 write to each DCMT releases both its brakes, whoever engaged them, so a brake

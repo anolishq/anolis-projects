@@ -225,7 +225,7 @@ def main() -> int:
                 < calls.index("bread0/dcmt0/set_motor_modes")
             )
             print(f"{'PASS' if ff_first else 'FAIL'} set_brake, then set_speed_ff, succeeded before set_motor_modes ({calls[:5]})")
-            time.sleep(6)  # three 2 s keepalives
+            time.sleep(6)  # the first emit and two 2 s keepalives
             text = (workdir / "runtime.log").read_text()
             counts = {
                 name: text.count(f"Call succeeded: bread0/{name}")
