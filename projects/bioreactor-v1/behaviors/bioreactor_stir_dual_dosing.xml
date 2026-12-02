@@ -6,7 +6,7 @@
     - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
       (its encoder is on port 1); motor 2: the dosing pump, open loop, on
       its schedule
-    - dcmt1 motor 1: the turbidity sampler motor, one fixed burst every
+    - dcmt1 motor 1: the turbidity sampler motor, one 18.5 s burst every
       turbidity_interval_s; motor 2: the sample pump, one pulse per
       "Sample now" request
     - Hold the heater (rlht0) at a pad setpoint, or off, while the impeller
@@ -28,6 +28,9 @@
       <!-- Runtime-tunable parameters -->
       <GetParameterBool param="impeller_enable" value="{impeller_enable}"/>
       <GetParameter param="impeller_rpm" value="{impeller_rpm}"/>
+      <GetParameter param="impeller_ff_static_pwm" value="{impeller_ff_static_pwm}"/>
+      <GetParameter param="impeller_ff_rpm_per_pwm_x1000" value="{impeller_ff_rpm_per_pwm_x1000}"/>
+      <GetParameter param="impeller_ff_trim_pwm" value="{impeller_ff_trim_pwm}"/>
 
       <GetParameterBool param="dose_enable" value="{dose_enable}"/>
       <GetParameterInt64 param="dose_startup_delay_s" value="{dose_startup_delay_s}"/>
@@ -37,6 +40,8 @@
 
       <GetParameterBool param="turbidity_enable" value="{turbidity_enable}"/>
       <GetParameterInt64 param="turbidity_interval_s" value="{turbidity_interval_s}"/>
+      <GetParameter param="turbidity_kick_pwm" value="{turbidity_kick_pwm}"/>
+      <GetParameter param="turbidity_run_pwm" value="{turbidity_run_pwm}"/>
 
       <GetParameterInt64 param="sample_requests" value="{sample_requests}"/>
       <GetParameterInt64 param="sample_request_delay_s" value="{sample_request_delay_s}"/>
@@ -44,6 +49,8 @@
 
       <GetParameterBool param="heater_enable" value="{heater_enable}"/>
       <GetParameter param="heater_pad_setpoint_c" value="{heater_pad_setpoint_c}"/>
+      <GetParameter param="heater_pad_kp_x1000" value="{heater_pad_kp_x1000}"/>
+      <GetParameter param="heater_pad_ki_x1000" value="{heater_pad_ki_x1000}"/>
       <GetParameterBool param="heater_culture_loop" value="{heater_culture_loop}"/>
       <GetParameter param="culture_setpoint_c" value="{culture_setpoint_c}"/>
       <GetParameter param="heater_pad_max_c" value="{heater_pad_max_c}"/>
@@ -68,7 +75,8 @@
 
       <!--
         The impeller runs while impeller_enable is on: in closed-loop speed on
-        motor 1 at impeller_rpm (30-200, the bench-tested range). Otherwise motor 1 is in open loop at 0.
+        motor 1 at impeller_rpm (30-200, the range tested with the default
+        feedforward). Otherwise motor 1 is in open loop at 0.
       -->
       <Fallback name="impeller_on_or_off">
         <Sequence>
@@ -85,7 +93,7 @@
         <Script code="dose_motor_pwm := 0"/>
       </Fallback>
 
-      <BuildArgsJson arg1_name="impeller_on" arg1_type="bool" arg1_bool="{impeller_on}" arg2_name="impeller_rpm" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="dose_pwm" arg3_type="int64" arg3_num="{dose_motor_pwm}" json="{dcmt0_key}"/>
+      <BuildArgsJson arg1_name="impeller_on" arg1_type="bool" arg1_bool="{impeller_on}" arg2_name="impeller_rpm" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="dose_pwm" arg3_type="int64" arg3_num="{dose_motor_pwm}" arg4_name="ff_static" arg4_type="int64" arg4_num="{impeller_ff_static_pwm}" arg5_name="ff_rpm_per_pwm_x1000" arg5_type="int64" arg5_num="{impeller_ff_rpm_per_pwm_x1000}" arg6_name="ff_trim" arg6_type="int64" arg6_num="{impeller_ff_trim_pwm}" json="{dcmt0_key}"/>
       <EmitOnChangeOrInterval key="{dcmt0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt0_sent}" emit="{dcmt0_emit}" reason="{dcmt0_emit_reason}"/>
 
       <!--
@@ -95,17 +103,17 @@
         loop, so motor 1 always gets 0 there.
         Stirring: the speed loop's feedforward first (bread 0.16.0), then motor 1
         in closed speed at impeller_rpm, motor 2 open loop. The feedforward is
-        the bench's, for this impeller in the vessel at 848 counts per turn:
-        static 0, 1.494 rpm per PWM, PI trim bounded to 20 PWM; it held 100 and
-        200 rpm within 5 % in 0.22 s. The firmware keeps it in RAM only, so every
-        emit sends it, and a rebooted dcmt0 gets it at the next write.
+        motor 1's from the impeller_ff_* parameters, motor 2's zeros; the
+        parameters are in the dcmt0 emit key, so a change is sent at once. The
+        firmware keeps it in RAM only, so every emit sends it, and a rebooted
+        dcmt0 gets it at the next write.
         Not stirring: both open loop, motor 1 at 0.
       -->
       <Fallback name="write_dcmt0_if_emit">
         <Sequence name="dcmt0_stirring">
           <CheckBool value="{dcmt0_emit}" expected="true"/>
           <CheckBool value="{impeller_on}" expected="true"/>
-          <BuildArgsJson arg1_name="static1" arg1_type="int64" arg1_num="0" arg2_name="rpm_per_pwm1_x1000" arg2_type="int64" arg2_num="1494" arg3_name="trim1" arg3_type="int64" arg3_num="20" arg4_name="static2" arg4_type="int64" arg4_num="0" arg5_name="rpm_per_pwm2_x1000" arg5_type="int64" arg5_num="0" arg6_name="trim2" arg6_type="int64" arg6_num="0" json="{dcmt0_ff_args}"/>
+          <BuildArgsJson arg1_name="static1" arg1_type="int64" arg1_num="{impeller_ff_static_pwm}" arg2_name="rpm_per_pwm1_x1000" arg2_type="int64" arg2_num="{impeller_ff_rpm_per_pwm_x1000}" arg3_name="trim1" arg3_type="int64" arg3_num="{impeller_ff_trim_pwm}" arg4_name="static2" arg4_type="int64" arg4_num="0" arg5_name="rpm_per_pwm2_x1000" arg5_type="int64" arg5_num="0" arg6_name="trim2" arg6_type="int64" arg6_num="0" json="{dcmt0_ff_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_speed_ff" args="{dcmt0_ff_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="motor1_mode" arg1_type="string" arg1_str="closed_speed" arg2_name="motor2_mode" arg2_type="string" arg2_str="open_loop" json="{dcmt0_mode_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_motor_modes" args="{dcmt0_mode_args}" reason="{dcmt0_emit_reason}"/>
@@ -128,9 +136,8 @@
       <!--
         The turbidity sampler on dcmt1 motor 1: one burst every
         turbidity_interval_s, starting at the first enabled tick. The burst's
-        shape is fixed: PWM 255 for the first second, to break the motor
-        free, then 128 until 18.5 s. The motor needs about 50 % duty (128) or
-        more to move (it only whines at 60), so 128 is the floor. The window's pulse is 19 s (it takes
+        timing is fixed: turbidity_kick_pwm for the first second, to break the
+        motor free, then turbidity_run_pwm until 18.5 s. The window's pulse is 19 s (it takes
         whole seconds); the offset into it, from pulse_index and elapsed_ms
         with no startup delay or rate cap, ends the burst at 18.5 s.
       -->
@@ -143,12 +150,12 @@
           <CheckBool value="{turbidity_active}" expected="true"/>
           <Script code="turbidity_offset_ms := turbidity_elapsed_ms - turbidity_pulse_index * turbidity_interval_s * 1000"/>
           <ScriptCondition code="turbidity_offset_ms &lt; 1000"/>
-          <Script code="turbidity_pwm := 255"/>
+          <Script code="turbidity_pwm := turbidity_kick_pwm"/>
         </Sequence>
         <Sequence>
           <CheckBool value="{turbidity_active}" expected="true"/>
           <ScriptCondition code="turbidity_offset_ms &lt; 18500"/>
-          <Script code="turbidity_pwm := 128"/>
+          <Script code="turbidity_pwm := turbidity_run_pwm"/>
         </Sequence>
         <Script code="turbidity_pwm := 0"/>
       </Fallback>
@@ -200,7 +207,9 @@
         never closed with the wrong thermocouple or gains. tc_select 2 / 1:
         channel 1 follows TC2; not 2 / 2, which firmware may come to refuse
         (feastorg/Slice_RLHT#52). The 10 s period saves the relay. The gains
-        are kp 25.5 and ki 1.0, sent x1000 (bread 0.14.0).
+        are heater_pad_kp_x1000 and heater_pad_ki_x1000, sent as they are to
+        set_pid_x1000; they are in the rlht0 emit key, so a change is sent at
+        once.
 
         Off: the three calls of the safe state, each sent even if another
         fails; `sent` is all three.
@@ -281,7 +290,7 @@
         </Sequence>
         <Script code="heater_pad_target_c := heater_pad_setpoint_c"/>
       </Fallback>
-      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_target_c}" json="{rlht0_key}"/>
+      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_target_c}" arg3_name="kp1_x1000" arg3_type="int64" arg3_num="{heater_pad_kp_x1000}" arg4_name="ki1_x1000" arg4_type="int64" arg4_num="{heater_pad_ki_x1000}" json="{rlht0_key}"/>
       <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht0_sent}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
 
       <Fallback name="write_rlht0_if_emit">
@@ -292,7 +301,7 @@
           <CallDevice device_handle="bread0/rlht0" function_name="set_periods_ms" args="{rlht0_periods_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="channel1_thermocouple" arg1_type="int64" arg1_num="2" arg2_name="channel2_thermocouple" arg2_type="int64" arg2_num="1" json="{rlht0_tc_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_tc_select" args="{rlht0_tc_args}" reason="{rlht0_emit_reason}"/>
-          <BuildArgsJson arg1_name="kp1_x1000" arg1_type="int64" arg1_num="25500" arg2_name="ki1_x1000" arg2_type="int64" arg2_num="1000" arg3_name="kd1_x1000" arg3_type="int64" arg3_num="0" arg4_name="kp2_x1000" arg4_type="int64" arg4_num="0" arg5_name="ki2_x1000" arg5_type="int64" arg5_num="0" arg6_name="kd2_x1000" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
+          <BuildArgsJson arg1_name="kp1_x1000" arg1_type="int64" arg1_num="{heater_pad_kp_x1000}" arg2_name="ki1_x1000" arg2_type="int64" arg2_num="{heater_pad_ki_x1000}" arg3_name="kd1_x1000" arg3_type="int64" arg3_num="0" arg4_name="kp2_x1000" arg4_type="int64" arg4_num="0" arg5_name="ki2_x1000" arg5_type="int64" arg5_num="0" arg6_name="kd2_x1000" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_pid_x1000" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht0_mode_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_mode_args}" reason="{rlht0_emit_reason}"/>

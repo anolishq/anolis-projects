@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""The turbidity sampler on dcmt1 motor 1 runs one fixed burst per interval:
-PWM 255 for the first second, then 128, off at 18.5 s.
+"""The turbidity sampler on dcmt1 motor 1 runs one burst per interval:
+turbidity_kick_pwm for the first second, then turbidity_run_pwm, off at
+18.5 s.
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
 mode, as check_invalid_dose_schedule.py does, with the runtime polling every
 200 ms so the burst's steps can be timed, then:
 
-1. with the impeller running, enables the turbidity sampler at a 60 s
-   interval and records dcmt1 motor 1 through the first burst;
-2. expects 255 first, then 128, then 0, with 128 reached within 2 s of the
+1. with the impeller running, sets turbidity_kick_pwm 200 and
+   turbidity_run_pwm 150 (not their defaults, so the burst shows they are
+   used), enables the turbidity sampler at a 60 s interval and records
+   dcmt1 motor 1 through the first burst;
+2. expects 200 first, then 150, then 0, with 150 reached within 2 s of the
    start and 0 between 17.5 s and 20 s after it (the 2 Hz tick and the poll
    each add up to a step's worth of delay);
 3. expects no second burst before the interval, and the sample pump
@@ -61,6 +64,8 @@ def main() -> int:
                 ("impeller_rpm", 60),
                 ("turbidity_enable", False),
                 ("turbidity_interval_s", 60),
+                ("turbidity_kick_pwm", 200),
+                ("turbidity_run_pwm", 150),
                 ("command_keepalive_s", 2),
                 ("command_min_spacing_ms", 200),
             ]:
@@ -86,14 +91,14 @@ def main() -> int:
             values = [pwm for _, pwm in steps]
             if values[:1] == [0]:
                 values, steps = values[1:], steps[1:]
-            shape = values == [255, 128, 0]
-            print(f"{'PASS' if shape else 'FAIL'} one burst: 255, then 128, then 0 ({values})")
+            shape = values == [200, 150, 0]
+            print(f"{'PASS' if shape else 'FAIL'} one burst: kick 200, then run 150, then 0 ({values})")
             ok &= shape
             if shape:
                 start, half, end = steps[0][0], steps[1][0], steps[2][0]
                 timed = half - start <= 2.0 and 17.5 <= end - start <= 20.0
                 print(
-                    f"{'PASS' if timed else 'FAIL'} 128 after {half - start:.1f} s (<= 2), "
+                    f"{'PASS' if timed else 'FAIL'} 150 after {half - start:.1f} s (<= 2), "
                     f"0 after {end - start:.1f} s (17.5-20)"
                 )
                 ok &= timed
@@ -102,7 +107,7 @@ def main() -> int:
             ok &= pump_off
 
             ok &= stays("no second burst before the interval", lambda: motor1() == 0, 5)
-            ok &= eventually("the next burst starts at the interval", lambda: motor1() == 255 or motor1() == 128, 35)
+            ok &= eventually("the next burst starts at the interval", lambda: motor1() == 200 or motor1() == 150, 35)
             api.set_param("turbidity_enable", False)
             ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
             return 0 if ok else 1

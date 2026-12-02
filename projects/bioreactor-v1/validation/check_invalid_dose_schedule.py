@@ -9,8 +9,11 @@ pump):
 
 1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
    closed speed at impeller_rpm and motor 2 at PWM 255, and the runtime's log
-   to show set_speed_ff succeeded before the first set_motor_modes (the mock
-   cannot read the feedforward back, so its values are not checked);
+   to show set_speed_ff succeeded before the first set_motor_modes, with the
+   impeller_ff_* defaults (static 0, 1494, trim 20; motor 2 zeros); then sets
+   impeller_ff_static_pwm 5, impeller_ff_rpm_per_pwm_x1000 1500 and
+   impeller_ff_trim_pwm 25, and expects set_speed_ff sent again with them (the mock cannot read the
+   feedforward back, so the runtime's call log is read);
 2. with dosing disabled, gives it an invalid schedule, and expects the
    impeller still to turn off and on: a disabled schedule cannot fail the
    tree;
@@ -34,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -215,6 +219,13 @@ def main() -> int:
                 and calls.index("bread0/dcmt0/set_speed_ff") < calls.index("bread0/dcmt0/set_motor_modes")
             )
             print(f"{'PASS' if ff_first else 'FAIL'} set_speed_ff succeeded before set_motor_modes ({calls[:4]})")
+            ff_call = r"\[CallRouter\] call bread0/dcmt0 set_speed_ff\(rpm_per_pwm1_x1000={}, rpm_per_pwm2_x1000=0, static1={}, static2=0, trim1={}, trim2=0\) .*: OK"
+            sent = lambda pattern: lambda: re.search(pattern, (workdir / "runtime.log").read_text()) is not None  # noqa: E731
+            ff_first &= eventually("set_speed_ff carries the defaults (1494, trim 20)", sent(ff_call.format(1494, 0, 20)), 5)
+            api.set_param("impeller_ff_static_pwm", 5)
+            api.set_param("impeller_ff_rpm_per_pwm_x1000", 1500)
+            api.set_param("impeller_ff_trim_pwm", 25)
+            ff_first &= eventually("new feedforward parameters are sent (static 5, 1500, trim 25)", sent(ff_call.format(1500, 5, 25)), 10)
 
             # A disabled schedule's inputs cannot fail the tree.
             api.set_param("dose_enable", False)

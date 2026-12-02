@@ -88,6 +88,29 @@ automation:
       default: 190
       min: 30
       max: 200
+    # The impeller's speed-loop feedforward (set_speed_ff, motor 1): static
+    # PWM, rpm per PWM x1000 and the PI trim's bound in PWM. The defaults
+    # are the bench fit for this impeller in the vessel (the same bench
+    # record): static 0, 1.494 rpm per PWM, trim 20; trim 255 is no bound.
+    # impeller_rpm's range and PWM worst case above hold at these defaults.
+    # A wrong value can stall the impeller (the stall latch then brakes
+    # dcmt0 and the run faults) or overdrive it; change them only from a
+    # bench refit.
+    - name: impeller_ff_static_pwm
+      type: int64
+      default: 0
+      min: 0
+      max: 255
+    - name: impeller_ff_rpm_per_pwm_x1000
+      type: int64
+      default: 1494
+      min: 0
+      max: 65535
+    - name: impeller_ff_trim_pwm
+      type: int64
+      default: 20
+      min: 0
+      max: 255
     # The dosing pump, dcmt0 motor 2, open loop on its schedule, on/off at
     # PWM 255 (it barely turns at 60). dose_max_pulses_per_hour 0 means no
     # rate cap: an enabled pump runs its schedule.
@@ -114,10 +137,12 @@ automation:
       default: 0
       min: 0
       max: 3600
-    # The turbidity sampler, dcmt1 motor 1: one fixed 18.5 s burst (PWM 255
-    # for 1 s, then 128) every turbidity_interval_s, from the first enabled
-    # tick. The interval must stay longer than the 19 s window. The motor
-    # needs about 50 % duty (PWM 128) or more to move; at 60 it only whines.
+    # The turbidity sampler, dcmt1 motor 1: one 18.5 s burst
+    # (turbidity_kick_pwm for 1 s, then turbidity_run_pwm) every
+    # turbidity_interval_s, from the first enabled tick. The interval must
+    # stay longer than the 19 s window. The motor needs about 50 % duty
+    # (PWM 128) or more to move; at 60 it only whines (feastorg/Slice_DCMT
+    # docs/bench/2026-12-01-rig-bring-up.md).
     - name: turbidity_enable
       type: bool
       default: false
@@ -126,6 +151,16 @@ automation:
       default: 900
       min: 60
       max: 86400
+    - name: turbidity_kick_pwm
+      type: int64
+      default: 255
+      min: 0
+      max: 255
+    - name: turbidity_run_pwm
+      type: int64
+      default: 128
+      min: 0
+      max: 255
     # The sample pump, dcmt1 motor 2, on/off at PWM 255. Each increase of
     # sample_requests ("Sample now") runs it once, sample_request_delay_s
     # later, for sample_request_pulse_s.
@@ -160,6 +195,19 @@ automation:
       default: 0.0
       min: 0.0
       max: 65.0
+    # The RLHT pad loop's gains, sent x1000 to set_pid_x1000 as they are:
+    # kp in ms of relay on-time per C, ki in ms per (C s) (Slice_RLHT's
+    # units). The defaults are kp 25.5 and ki 1.0.
+    - name: heater_pad_kp_x1000
+      type: int64
+      default: 25500
+      min: 0
+      max: 65535
+    - name: heater_pad_ki_x1000
+      type: int64
+      default: 1000
+      min: 0
+      max: 65535
     # The culture loop (behaviors/, "The culture loop"; docs/runbook.md,
     # "Culture loop"): with heater_culture_loop on, the tree sets the pad
     # setpoint itself every culture_interval_s from the liquid thermocouple's

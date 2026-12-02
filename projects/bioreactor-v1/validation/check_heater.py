@@ -15,7 +15,8 @@ mode, then:
    the loop is closed at 58 C, and rlht0 to read back channel 1 on
    thermocouple 2;
 3. moves the pad setpoint and the compensation temperature, and expects
-   both followed;
+   both followed; then sets heater_pad_kp_x1000 30000 and
+   heater_pad_ki_x1000 2000, and expects set_pid_x1000 sent with them;
 4. leaves AUTO for MANUAL, and expects the heater left as it was;
 5. turns the heater off in AUTO, and expects it off;
 6. turns it back on, then turns the impeller off, and expects the heater off
@@ -252,6 +253,17 @@ def main() -> int:
                 logged(log, seen, [
                     r"ezo0/ph0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
                     r"ezo0/do0 set_compensation\(temperature_c=30(\.0+)?\) .*: OK",
+                ]),
+                15,
+            )
+
+            seen = []
+            api.set_param("heater_pad_kp_x1000", 30000)
+            api.set_param("heater_pad_ki_x1000", 2000)
+            ok &= eventually(
+                "new pad gains are sent (kp 30000, ki 2000 x1000)",
+                logged(log, seen, [
+                    r"bread0/rlht0 set_pid_x1000\(kd1_x1000=0, kd2_x1000=0, ki1_x1000=2000, ki2_x1000=0, kp1_x1000=30000, kp2_x1000=0\) .*: OK",
                 ]),
                 15,
             )
