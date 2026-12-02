@@ -200,10 +200,13 @@ automation:
     # kp in % of the relay period per C, ki in % per (C s). The defaults,
     # kp 50 and ki 0.5, are from a step sweep of this pad on the rig
     # (feastorg/Slice_RLHT docs/bench/2026-12-01-pad-tuning.md at 7e36cb8;
-    # 10 s period, kd 0): held 28-40 C within about 0.2 C of
-    # setpoint, overshoot up to 1.0 C on upward steps. kp 50 was the top of
-    # the grid, and each hold was 3 minutes. Needs Slice_RLHT from 8be2ca3,
-    # which advertises RLHT_CAP_PID_PERCENT.
+    # 10 s period, kd 0): at 28-40 C the last minute's mean pad reading was
+    # within 0.2 C of setpoint, the reading itself swinging about +/-0.7 C
+    # (mostly the MAX6675's 0.25 C steps), and upward steps overshot up to
+    # 1.0 C. kp 50 was the top of the grid, each hold was 3 minutes, and the
+    # vessel held about 8 L of water, not culture; another fill or stirring
+    # changes the losses. Needs Slice_RLHT from 8be2ca3, which advertises
+    # RLHT_CAP_PID_PERCENT.
     - name: heater_pad_kp_pct_x100
       type: int64
       default: 5000

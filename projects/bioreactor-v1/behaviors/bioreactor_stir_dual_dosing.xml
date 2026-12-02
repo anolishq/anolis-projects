@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <root BTCPP_format="4">
   <!--
-    Bioreactor run 1 (anolis-provider-bread 0.16.0, DCMT module major 5:
+    Bioreactor run 1 (anolis-provider-bread 0.17.0, DCMT module major 5:
     one control mode per motor):
     - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
       (its encoder is on port 1); motor 2: the dosing pump, open loop, on

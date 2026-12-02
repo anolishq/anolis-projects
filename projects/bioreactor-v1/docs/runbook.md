@@ -259,7 +259,8 @@ a second after the first refusal, where it was about 60 s at the 30 s keepalive.
 The way back is then FAULT → MANUAL → AUTO. Either way, each entry to AUTO starts
 the tree afresh and its first tick sends the five settings again, so nothing
 needs retyping.
-The loop starts from zero, so the relay builds up over several minutes. Measured on the
+With the percent gains the pad loop answers within seconds: a 2 °C error is
+already full duty. The timings below are from before them. Measured on the
 reference rig on 2026-11-07, before anolis 0.18.0: a 10 s e-stop (bus errors from 19:58:50), the
 first refused call at 19:59:05, FAULT at 20:00:05, AUTO at 20:00:26, and the
 pad rising again from 20:02.
@@ -287,9 +288,14 @@ box's label before sending.
    default, kp 50 % of the period per °C), `ki1_x100` =
    `heater_pad_ki_pct_x100` (50, ki 0.5 % per (°C·s)), `kd1_x100` 0, and 0 for
    all three channel 2 gains. The defaults are the pad sweep's
-   (feastorg/Slice_RLHT `docs/bench/2026-12-01-pad-tuning.md` at 7e36cb8): the
-   pad held 28–40 °C within about 0.2 °C, overshoot up to 1.0 °C; kp 50 was
-   the top of the grid and each hold 3 minutes. This needs Slice_RLHT from 8be2ca3, which
+   (feastorg/Slice_RLHT `docs/bench/2026-12-01-pad-tuning.md` at 7e36cb8): at
+   28–40 °C the last minute's mean pad reading was within 0.2 °C of setpoint,
+   with `t2_c` itself swinging about ±0.7 °C (mostly the MAX6675's 0.25 °C
+   steps), and upward steps overshot up to 1.0 °C. kp 50 was the top of the
+   grid, each hold was 3 minutes, and the vessel held about 8 L of water, not
+   culture. On older RLHT firmware, turning the heater on puts the run in
+   FAULT within about 2 s, the log naming `Function not found:
+   set_pid_pct_x100`: reflash the RLHT. This needs Slice_RLHT from 8be2ca3, which
    advertises `RLHT_CAP_PID_PERCENT`; bread doesn't offer the call on
    earlier firmware, and the heater's on-sequence then fails.
    `set_pid_x1000`'s ms gains top out at 65.5 ms/°C, about 0.66 % of the
@@ -389,7 +395,8 @@ about 10 °C on the pad per 1 °C of error, and `culture_ki_per_h` 2 puts the
 integral's time constant at 5 hours. TC1 reads in 0.25 °C steps, so each
 step moves the pad setpoint about 2.5 °C at `culture_kp` 10; expect
 `setpoint1_c` to move by that much from one interval to the next while the
-liquid itself barely moves. On the first run, watch `setpoint1_c` and `t1_c`
+liquid itself barely moves. With the percent pad gains, `t2_c` follows each
+step within seconds, overshooting up to about 1 °C. On the first run, watch `setpoint1_c` and `t1_c`
 in telemetry. Set the guard's `--pad-max` at about `heater_pad_max_c` + 15 and
 `--liquid-max` a few degrees above the target (see "The guard").
 `validation/check_culture_loop.py` checks the arithmetic, the bounds, the
