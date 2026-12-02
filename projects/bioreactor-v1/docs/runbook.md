@@ -218,9 +218,18 @@ write again every `command_min_spacing_ms` (`sent`, anolis 0.18.0), so three
 refusals put the run in FAULT within about a second of the next write:
 at most `command_keepalive_s` after the hold. Recovery is outside AUTO, where
 the BLOCK gating policy lets the operator call: leave AUTO, clear the trip or
-fault, release both brakes, and enter AUTO again. Each entry to AUTO starts the
-tree afresh, so its first tick drives the impeller at `impeller_rpm` again, and
-the heater comes back on once the impeller turns.
+fault, and enter AUTO again. Each entry to AUTO starts the tree afresh, and
+each of its DCMT writes starts by releasing that board's brakes, so its first
+tick drives the impeller at `impeller_rpm` again, and the heater comes back on
+once the impeller turns. The firmware refuses that release while its hold or
+latched fault is still in force, so clear it first.
+
+**FAULT and the e-stop brake the motors.** The `* -> FAULT` hook and the
+software e-stop's safe state stop both DCMTs (open loop, PWM 0) and then
+engage all four brakes, so the impeller and the pumps are held, not
+coasting. Slice_DCMT accepts engaging a brake even under its own hold. In
+MANUAL the brakes stay engaged until an operator releases them
+(`set_brake(false, false)`); in AUTO the tree releases them itself.
 
 The heater's mode-transition behaviour:
 
@@ -533,8 +542,8 @@ which reads in `bread0/dcmt0/faults` and the FAULT flag, and the impeller's
 speed (`motor1_value`) reads 0 while its encoder count (`motor1_position`)
 stops advancing. The heater turns off with it, and the tree's refused writes
 put the run in FAULT (see "Heater"). Leave AUTO, clear the fault with
-`clear_faults`, release the brakes, and enter AUTO again: the fresh tree drives
-the impeller at its first tick.
+`clear_faults`, and enter AUTO again: the fresh tree releases the brakes and
+drives the impeller at its first tick.
 
 > **Parameters are not persisted.** Every value above reverts to the default in
 > this table whenever the runtime restarts — including across an upgrade. A

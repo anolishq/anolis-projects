@@ -25,7 +25,10 @@ mode, then:
    201, and expects each refused: its range is the bench-tested 30-200. A
    braked impeller is the bench's to check: the mock DCMT never reports a
    brake engaged;
-7. enters FAULT, and expects the heater off.
+7. enters FAULT, and expects the heater off and both DCMTs' brakes engaged
+   by the FAULT hook (read from the call log: the mock DCMT does not report
+   brakes); and the startup preflight found no output the FAULT hook leaves
+   alone.
 
 The mock RLHT reads back mode, setpoints, relay state and thermocouple
 select (anolis-provider-bread with #224), but not period or gains, so those
@@ -292,8 +295,20 @@ def main() -> int:
                     refused, got = e.code == 400 and code == "INVALID_ARGUMENT", f"HTTP {e.code} {code}"
                 print(f"{'PASS' if refused else 'FAIL'} an impeller speed of {rpm} is refused (bench-tested 30-200; {got})")
                 ok &= refused
+            seen = []
             api.mode("FAULT")
             ok &= eventually("FAULT turns the heater off", heater(api, "open_loop", 0.0, relay=False), 15)
+            ok &= eventually(
+                "FAULT engages both DCMTs' brakes",
+                logged(log, seen, [
+                    r"bread0/dcmt0 set_brake\(motor1_brake=true, motor2_brake=true\) .*: OK",
+                    r"bread0/dcmt1 set_brake\(motor1_brake=true, motor2_brake=true\) .*: OK",
+                ]),
+                15,
+            )
+            uncovered = "no dispatchable AUTO->FAULT hook call drives" in log_path.read_text()
+            print(f"{'FAIL' if uncovered else 'PASS'} the FAULT hook leaves no output uncovered (startup preflight)")
+            ok &= not uncovered
 
             failures = [r for r in seen + log.calls() if not r.endswith(": OK")]
             for record in failures:
