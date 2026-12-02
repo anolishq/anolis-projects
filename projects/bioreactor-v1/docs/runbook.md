@@ -329,11 +329,8 @@ relying on it.
 rather than a fixed pad. It still closes the RLHT's loop on the pad; it sets
 that loop's setpoint itself, every `culture_interval_s` (60 s):
 
-- the liquid is `t1_c` less `culture_t1_offset_c`. The default 1.2 °C is the
-  reworked board's error above. Set it from a reference thermometer, and
-  raise it on an unreworked board;
 - the pad setpoint is `culture_setpoint_c + culture_kp × error + integral`,
-  where the error is `culture_setpoint_c` less the liquid and the integral
+  where the error is `culture_setpoint_c` less `t1_c` as reported and the integral
   grows by `culture_ki_per_h × error` per hour;
 - the pad setpoint stays between `culture_setpoint_c` and
   `heater_pad_max_c`. Each sample keeps the liquid reading and the integral,
@@ -438,7 +435,6 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `heater_pad_setpoint_c`     | double | 0.0    | Pad setpoint, 0–65 °C; 0 is off. The liquid settles well below it. With the culture loop on, the fallback while `t1_c` does not read OK |
 | `heater_culture_loop`       | bool  | false   | Set the pad setpoint from the liquid thermocouple (see "Culture loop") |
 | `culture_setpoint_c`        | double | 23.0   | Liquid temperature the culture loop holds, 0–45 °C; also the pad setpoint's floor |
-| `culture_t1_offset_c`       | double | 1.2    | Subtracted from `t1_c` to give the liquid, −5–5 °C |
 | `heater_pad_max_c`          | double | 30.0   | The culture loop's highest pad setpoint, 0–65 °C; keep it a few degrees above the pad the target needs |
 | `culture_kp`                | double | 10.0   | Pad °C per °C of liquid error, 0–50 |
 | `culture_ki_per_h`          | double | 2.0    | Pad °C per °C of liquid error per hour, 0–100 |
