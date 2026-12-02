@@ -283,10 +283,17 @@ box's label before sending.
    different selection while that channel's loop runs with a setpoint, which
    is why this step comes before 4 and 5; resending the selection in force is
    accepted.
-3. `set_pid_x1000`: `kp1_x1000` = `heater_pad_kp_x1000` (25500 by default),
-   `ki1_x1000` = `heater_pad_ki_x1000` (1000), `kd1_x1000` 0, and 0 for all
-   three channel 2 gains. Slice_RLHT's gains are ms of relay on-time: kp in
-   ms per °C, ki in ms per (°C·s).
+3. `set_pid_pct_x100`: `kp1_x100` = `heater_pad_kp_pct_x100` (5000 by
+   default, kp 50 % of the period per °C), `ki1_x100` =
+   `heater_pad_ki_pct_x100` (50, ki 0.5 % per (°C·s)), `kd1_x100` 0, and 0 for
+   all three channel 2 gains. The defaults are the pad sweep's
+   (feastorg/Slice_RLHT `docs/bench/2026-12-01-pad-tuning.md` at 7e36cb8): the
+   pad held 28–40 °C within about 0.2 °C, overshoot up to 1.0 °C; kp 50 was
+   the top of the grid and each hold 3 minutes. This needs Slice_RLHT from 8be2ca3, which
+   advertises `RLHT_CAP_PID_PERCENT`; bread doesn't offer the call on
+   earlier firmware, and the heater's on-sequence then fails.
+   `set_pid_x1000`'s ms gains top out at 65.5 ms/°C, about 0.66 % of the
+   10 s period per °C, which left the pad loop running on its integral.
 4. `set_mode`: `closed_loop`.
 5. `set_setpoints`: `setpoint1_c` = the pad setpoint, `setpoint2_c` 0.
 
@@ -463,8 +470,8 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
 | `heater_enable`             | bool  | false   | Hold the heater at the pad setpoint while the impeller stirs; off turns the heater off (see "Heater") |
 | `heater_pad_setpoint_c`     | double | 0.0    | Pad setpoint, 0–65 °C; 0 is off. The liquid settles well below it. With the culture loop on, the fallback while `t1_c` does not read OK |
-| `heater_pad_kp_x1000`       | int64 | 25500   | RLHT pad loop kp x1000, ms of relay on-time per °C, 0–65535 |
-| `heater_pad_ki_x1000`       | int64 | 1000    | RLHT pad loop ki x1000, ms per (°C·s), 0–65535 |
+| `heater_pad_kp_pct_x100`    | int64 | 5000    | RLHT pad loop kp x100, % of the relay period per °C, 0–65535 |
+| `heater_pad_ki_pct_x100`    | int64 | 50      | RLHT pad loop ki x100, % of the relay period per (°C·s), 0–65535 |
 | `heater_culture_loop`       | bool  | false   | Set the pad setpoint from the liquid thermocouple (see "Culture loop") |
 | `culture_setpoint_c`        | double | 23.0   | The `t1_c` reading the culture loop holds, 0–45 °C, compared with `t1_c` as reported; also the pad setpoint's floor |
 | `heater_pad_max_c`          | double | 30.0   | The culture loop's highest pad setpoint, 0–65 °C; keep it a few degrees above the pad the target needs |

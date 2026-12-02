@@ -49,8 +49,8 @@
 
       <GetParameterBool param="heater_enable" value="{heater_enable}"/>
       <GetParameter param="heater_pad_setpoint_c" value="{heater_pad_setpoint_c}"/>
-      <GetParameter param="heater_pad_kp_x1000" value="{heater_pad_kp_x1000}"/>
-      <GetParameter param="heater_pad_ki_x1000" value="{heater_pad_ki_x1000}"/>
+      <GetParameter param="heater_pad_kp_pct_x100" value="{heater_pad_kp_pct_x100}"/>
+      <GetParameter param="heater_pad_ki_pct_x100" value="{heater_pad_ki_pct_x100}"/>
       <GetParameterBool param="heater_culture_loop" value="{heater_culture_loop}"/>
       <GetParameter param="culture_setpoint_c" value="{culture_setpoint_c}"/>
       <GetParameter param="heater_pad_max_c" value="{heater_pad_max_c}"/>
@@ -248,9 +248,10 @@
         never closed with the wrong thermocouple or gains. tc_select 2 / 1:
         channel 1 follows TC2; not 2 / 2, which firmware may come to refuse
         (feastorg/Slice_RLHT#52). The 10 s period saves the relay. The gains
-        are heater_pad_kp_x1000 and heater_pad_ki_x1000, sent as they are to
-        set_pid_x1000; they are in the rlht0 emit key, so a change is sent at
-        once.
+        are heater_pad_kp_pct_x100 and heater_pad_ki_pct_x100, sent as they
+        are to set_pid_pct_x100 (percent of the relay period, x100; Slice_RLHT
+        from 8be2ca3 and bread 0.17.0); they are in the rlht0 emit key, so a
+        change is sent at once.
 
         Off: the three calls of the safe state, each sent even if another
         fails; `sent` is all three.
@@ -331,7 +332,7 @@
         </Sequence>
         <Script code="heater_pad_target_c := heater_pad_setpoint_c"/>
       </Fallback>
-      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_target_c}" arg3_name="kp1_x1000" arg3_type="int64" arg3_num="{heater_pad_kp_x1000}" arg4_name="ki1_x1000" arg4_type="int64" arg4_num="{heater_pad_ki_x1000}" json="{rlht0_key}"/>
+      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_target_c}" arg3_name="kp1_x100" arg3_type="int64" arg3_num="{heater_pad_kp_pct_x100}" arg4_name="ki1_x100" arg4_type="int64" arg4_num="{heater_pad_ki_pct_x100}" json="{rlht0_key}"/>
       <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht0_sent}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
 
       <Fallback name="write_rlht0_if_emit">
@@ -342,8 +343,8 @@
           <CallDevice device_handle="bread0/rlht0" function_name="set_periods_ms" args="{rlht0_periods_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="channel1_thermocouple" arg1_type="int64" arg1_num="2" arg2_name="channel2_thermocouple" arg2_type="int64" arg2_num="1" json="{rlht0_tc_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_tc_select" args="{rlht0_tc_args}" reason="{rlht0_emit_reason}"/>
-          <BuildArgsJson arg1_name="kp1_x1000" arg1_type="int64" arg1_num="{heater_pad_kp_x1000}" arg2_name="ki1_x1000" arg2_type="int64" arg2_num="{heater_pad_ki_x1000}" arg3_name="kd1_x1000" arg3_type="int64" arg3_num="0" arg4_name="kp2_x1000" arg4_type="int64" arg4_num="0" arg5_name="ki2_x1000" arg5_type="int64" arg5_num="0" arg6_name="kd2_x1000" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
-          <CallDevice device_handle="bread0/rlht0" function_name="set_pid_x1000" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="kp1_x100" arg1_type="int64" arg1_num="{heater_pad_kp_pct_x100}" arg2_name="ki1_x100" arg2_type="int64" arg2_num="{heater_pad_ki_pct_x100}" arg3_name="kd1_x100" arg3_type="int64" arg3_num="0" arg4_name="kp2_x100" arg4_type="int64" arg4_num="0" arg5_name="ki2_x100" arg5_type="int64" arg5_num="0" arg6_name="kd2_x100" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_pid_pct_x100" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht0_mode_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_mode_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="{heater_pad_target_c}" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_setpoints_args}"/>

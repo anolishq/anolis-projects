@@ -51,11 +51,13 @@ loader's message if you try. Hardware already wired: bread + ezo on I²C bus 1 a
 **Slice firmware.** Flash each Slice from its repository (feastorg/Slice_RLHT,
 feastorg/Slice_DCMT), from `firmware/`. The DCMTs need firmware built against
 bread-crumbs-contracts 0.15 (DCMT module major 5, per-motor modes), which
-anolis-provider-bread 0.16.0 requires; it refuses any other major. Build both
+anolis-provider-bread 0.17.0 requires; it refuses any other major. Build both
 DCMTs from Slice_DCMT `main` at f036781 or later (feastorg/Slice_DCMT#132),
 which pins contracts `^0.15.0`; earlier `main` is major 4. Its speed build also
 takes the speed loop's feedforward (`set_speed_ff`), which the tree sends. Build the RLHT from Slice_RLHT
-`main`. Each board has its own environment:
+`main` at 8be2ca3 or later (feastorg/Slice_RLHT#99): the tree sets the pad
+loop's gains in percent of the relay period (`set_pid_pct_x100`), which
+earlier firmware does not offer. Each board has its own environment:
 
 | Slice | Address | Build |
 | --- | --- | --- |
@@ -73,7 +75,7 @@ so the check never latches. Overtemp and sensor faults still latch, but a pad
 thermocouple off the pad now goes unseen by the firmware; run the heater guard,
 whose detach check and `--liquid-max` read the liquid thermocouple
 (docs/runbook.md, "Firmware"). Built from
-Slice_RLHT main 43f4535, host-tested only; rebuild without the flag once #88 is
+Slice_RLHT main 8be2ca3 and used for the pad-gain sweep; rebuild without the flag once #88 is
 resolved. Make sure `PLATFORMIO_BUILD_FLAGS` is unset for the
 other two boards. Two DCMTs on one address collide on the bus. The board generation
 is a build flag and cannot be read over the bus, so check the environment before

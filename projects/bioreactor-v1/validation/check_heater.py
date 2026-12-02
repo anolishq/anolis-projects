@@ -11,12 +11,12 @@ mode, then:
    is the one that shows the tree turning it off;
 2. turns the impeller and the heater on at a 58 C pad setpoint, and expects
    period 10000 ms,
-   thermocouple select 2 / 1 and gains 25500 / 1000 / 0 (x1000) sent before
+   thermocouple select 2 / 1 and gains 5000 / 50 / 0 (% x100) sent before
    the loop is closed at 58 C, and rlht0 to read back channel 1 on
    thermocouple 2;
 3. moves the pad setpoint and the compensation temperature, and expects
-   both followed; then sets heater_pad_kp_x1000 30000 and
-   heater_pad_ki_x1000 2000, and expects set_pid_x1000 sent with them;
+   both followed; then sets heater_pad_kp_pct_x100 6000 and
+   heater_pad_ki_pct_x100 100, and expects set_pid_pct_x100 sent with them;
 4. leaves AUTO for MANUAL, and expects the heater left as it was;
 5. turns the heater off in AUTO, and expects it off;
 6. turns it back on, then turns the impeller off, and expects the heater off
@@ -233,7 +233,7 @@ def main() -> int:
                 logged(log, seen, [
                     r"bread0/rlht0 set_periods_ms\(period1_ms=10000, period2_ms=10000\) .*: OK",
                     r"bread0/rlht0 set_tc_select\(channel1_thermocouple=2, channel2_thermocouple=1\) .*: OK",
-                    r"bread0/rlht0 set_pid_x1000\(kd1_x1000=0, kd2_x1000=0, ki1_x1000=1000, ki2_x1000=0, kp1_x1000=25500, kp2_x1000=0\) .*: OK",
+                    r"bread0/rlht0 set_pid_pct_x100\(kd1_x100=0, kd2_x100=0, ki1_x100=50, ki2_x100=0, kp1_x100=5000, kp2_x100=0\) .*: OK",
                     r'bread0/rlht0 set_mode\(mode="closed_loop"\) .*: OK',
                     r"bread0/rlht0 set_setpoints\(setpoint1_c=58(\.0+)?, setpoint2_c=0(\.0+)?\) .*: OK",
                 ]),
@@ -261,12 +261,12 @@ def main() -> int:
             )
 
             seen = []
-            api.set_param("heater_pad_kp_x1000", 30000)
-            api.set_param("heater_pad_ki_x1000", 2000)
+            api.set_param("heater_pad_kp_pct_x100", 6000)
+            api.set_param("heater_pad_ki_pct_x100", 100)
             ok &= eventually(
-                "new pad gains are sent (kp 30000, ki 2000 x1000)",
+                "new pad gains are sent (kp 6000, ki 100, % x100)",
                 logged(log, seen, [
-                    r"bread0/rlht0 set_pid_x1000\(kd1_x1000=0, kd2_x1000=0, ki1_x1000=2000, ki2_x1000=0, kp1_x1000=30000, kp2_x1000=0\) .*: OK",
+                    r"bread0/rlht0 set_pid_pct_x100\(kd1_x100=0, kd2_x100=0, ki1_x100=100, ki2_x100=0, kp1_x100=6000, kp2_x100=0\) .*: OK",
                 ]),
                 15,
             )
