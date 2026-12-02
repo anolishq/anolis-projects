@@ -57,6 +57,9 @@ operator:
     - { signal: adafruit0/room0/temperature, label: Room air, unit: "°C", decimals: 1 }
     - { signal: adafruit0/room0/pressure, label: Air pressure, unit: hPa, decimals: 1 }
     - { signal: adafruit0/room0/relative_humidity, label: Room humidity, unit: "%", decimals: 0 }
+    # The turbidity sensor's raw ADC counts (dcmt1 port 1 terminal B); turning
+    # them into turbidity is the analysis' (docs/runbook.md, "Turbidity").
+    - { signal: bread0/dcmt1/input_p1b, label: Turbidity sensor (raw), unit: counts, decimals: 0 }
   settings:
     # The impeller (dcmt0 motor 1) runs closed-loop speed.
     - group: Stirring
