@@ -519,6 +519,9 @@ then `turbidity_run_pwm` (128) until 18.5 s, then off. The motor needs about
 `turbidity_run_pwm` lower. The burst's timing is fixed in the tree. The
 sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 `bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
+The operator panel shows that raw reading as last polled, not an OD: between
+bursts it shows the sensor's resting level, and a burst shows only if a poll
+lands in it.
 The other three input pins are listed in the runtime config's
 `health.excluded_signals`, so their `QUALITY_UNKNOWN` does not mark dcmt1
 stale. `validation/check_turbidity.py` times one burst against the mock
