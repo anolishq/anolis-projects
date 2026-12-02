@@ -18,6 +18,9 @@ mode, as check_invalid_dose_schedule.py does, with the runtime polling every
 3. expects no second burst before the interval, and the sample pump
    (motor 2) at 0 throughout;
 4. disables it mid-burst and expects motor 1 at 0.
+5. back in MANUAL, with the sampler enabled and a new compensation
+   temperature, enters AUTO and expects both set_compensation calls before
+   the burst's kick: they can take seconds, and must not stretch it.
 
 Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
 
@@ -37,6 +40,7 @@ import tempfile
 import time
 
 from check_invalid_dose_schedule import TREE, Api, eventually, stays, write_configs
+from check_heater import Log, logged
 
 
 def main() -> int:
@@ -51,7 +55,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="bioreactor-turbidity-check-") as tmp:
         workdir = pathlib.Path(tmp)
         config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree, poll_ms=200)
-        log = (workdir / "runtime.log").open("w")
+        log_path = workdir / "runtime.log"
+        log = log_path.open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)
         motor1 = lambda: api.motor("dcmt1", "motor1_value")  # noqa: E731
@@ -110,6 +115,30 @@ def main() -> int:
             ok &= eventually("the next burst starts at the interval", lambda: motor1() == 200 or motor1() == 150, 35)
             api.set_param("turbidity_enable", False)
             ok &= eventually("disabled mid-burst: the turbidity motor stops", lambda: motor1() == 0, 5)
+
+            # On AUTO entry the pH and DO compensation calls go out before the
+            # burst's window first ticks: on the rig they take seconds, and
+            # after the kick they held it at 255 for 6.5 s. A new temperature
+            # makes the router log them again.
+            api.post("/v0/mode", {"mode": "MANUAL"})
+            api.set_param("compensation_temp_c", 30.0)
+            api.set_param("turbidity_enable", True)
+            calls = Log(log_path)
+            calls.calls()
+            api.post("/v0/mode", {"mode": "AUTO"})
+            ok &= eventually(
+                "on AUTO entry: compensation, then the kick",
+                logged(
+                    calls,
+                    [],
+                    [
+                        r"ezo0/ph0 set_compensation\(.*30",
+                        r"ezo0/do0 set_compensation\(.*30",
+                        r"bread0/dcmt1 set_open_loop\(.*=200\b",
+                    ],
+                ),
+                10,
+            )
             return 0 if ok else 1
         finally:
             proc.terminate()

@@ -526,7 +526,11 @@ providers. Changing `turbidity_interval_s` while the sampler runs keeps the
 schedule's start, so the next burst can begin part-way in, at
 `turbidity_run_pwm` without its first second at `turbidity_kick_pwm`, or be
 cut short; change it with the sampler off, or let
-one burst pass. Each entry to AUTO starts a burst at once.
+one burst pass. Each entry to AUTO starts a burst at once, after the pH and
+DO compensation calls, which take seconds on the rig: the tree sends them
+first, so they don't hold the first second at `turbidity_kick_pwm`. A slow
+call during a later kick, such as compensation after a change of
+`compensation_temp_c`, still holds it until the next tick.
 
 ### Impeller speed loop
 

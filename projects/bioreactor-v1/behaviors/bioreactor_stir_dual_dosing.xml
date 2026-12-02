@@ -167,6 +167,31 @@
       </Fallback>
 
       <!--
+        pH and DO temperature compensation, set to compensation_temp_c on
+        each entry to AUTO and whenever it changes, with no keepalive. The
+        EZO provider sends the values again itself when a probe loses power.
+        `sent` is both calls, so a failed one is sent again. They come before
+        the turbidity sampler: they take seconds on the rig, and on AUTO entry
+        the burst's window then starts after them, so they don't hold its
+        first-second kick.
+      -->
+      <BuildArgsJson arg1_name="temperature_c" arg1_type="double" arg1_num="{compensation_temp_c}" json="{compensation_args}"/>
+      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" sent="{compensation_sent}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
+      <Fallback name="write_compensation_if_emit">
+        <Sequence>
+          <CheckBool value="{compensation_emit}" expected="true"/>
+          <ForceSuccess>
+            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_ph_ok}"/>
+          </ForceSuccess>
+          <ForceSuccess>
+            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_do_ok}"/>
+          </ForceSuccess>
+          <Script code="compensation_sent := compensation_ph_ok &amp;&amp; compensation_do_ok"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+
+      <!--
         The turbidity sampler on dcmt1 motor 1: one burst every
         turbidity_interval_s, starting at the first enabled tick. The burst's
         timing is fixed: turbidity_kick_pwm for the first second, to break the
@@ -366,28 +391,6 @@
             <CallDevice device_handle="bread0/rlht0" function_name="set_open_duty_pct" args="{rlht0_off_duty_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_duty_ok}"/>
           </ForceSuccess>
           <Script code="rlht0_sent := rlht0_off_setpoints_ok &amp;&amp; rlht0_off_mode_ok &amp;&amp; rlht0_off_duty_ok"/>
-        </Sequence>
-        <AlwaysSuccess/>
-      </Fallback>
-
-      <!--
-        pH and DO temperature compensation, set to compensation_temp_c on
-        each entry to AUTO and whenever it changes, with no keepalive. The
-        EZO provider sends the values again itself when a probe loses power.
-        `sent` is both calls, so a failed one is sent again.
-      -->
-      <BuildArgsJson arg1_name="temperature_c" arg1_type="double" arg1_num="{compensation_temp_c}" json="{compensation_args}"/>
-      <EmitOnChangeOrInterval key="{compensation_args}" keepalive_s="0" min_spacing_ms="{command_min_spacing_ms}" sent="{compensation_sent}" emit="{compensation_emit}" reason="{compensation_emit_reason}"/>
-      <Fallback name="write_compensation_if_emit">
-        <Sequence>
-          <CheckBool value="{compensation_emit}" expected="true"/>
-          <ForceSuccess>
-            <CallDevice device_handle="ezo0/ph0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_ph_ok}"/>
-          </ForceSuccess>
-          <ForceSuccess>
-            <CallDevice device_handle="ezo0/do0" function_name="set_compensation" args="{compensation_args}" reason="{compensation_emit_reason}" success="{compensation_do_ok}"/>
-          </ForceSuccess>
-          <Script code="compensation_sent := compensation_ph_ok &amp;&amp; compensation_do_ok"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>
