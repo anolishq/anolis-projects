@@ -10,7 +10,8 @@
       turbidity_interval_s; motor 2: the sample pump, one pulse per
       "Sample now" request
     - Hold the heater (rlht0) at a pad setpoint, or off, while the impeller
-      stirs
+      stirs; the pad setpoint is fixed, or set by the culture loop from the
+      liquid thermocouple (TC1)
     - Set the pH and DO temperature compensation
     Each device's commands are sent on change or keepalive, and a send that
     fails is sent again (`sent`, anolis 0.18.0).
@@ -43,6 +44,13 @@
 
       <GetParameterBool param="heater_enable" value="{heater_enable}"/>
       <GetParameter param="heater_pad_setpoint_c" value="{heater_pad_setpoint_c}"/>
+      <GetParameterBool param="heater_culture_loop" value="{heater_culture_loop}"/>
+      <GetParameter param="culture_setpoint_c" value="{culture_setpoint_c}"/>
+      <GetParameter param="culture_t1_offset_c" value="{culture_t1_offset_c}"/>
+      <GetParameter param="heater_pad_max_c" value="{heater_pad_max_c}"/>
+      <GetParameter param="culture_kp" value="{culture_kp}"/>
+      <GetParameter param="culture_ki_per_h" value="{culture_ki_per_h}"/>
+      <GetParameterInt64 param="culture_interval_s" value="{culture_interval_s}"/>
       <GetParameter param="compensation_temp_c" value="{compensation_temp_c}"/>
 
       <GetParameterInt64 param="command_keepalive_s" value="{command_keepalive_s}"/>
@@ -178,7 +186,8 @@
 
       <!--
         rlht0: the heater pads on relay 1, in a loop closed on the pad
-        thermocouple (TC2), so heater_pad_setpoint_c caps the pad temperature.
+        thermocouple (TC2), so the pad setpoint caps the pad temperature: the
+        culture loop's, or heater_pad_setpoint_c (see "The culture loop").
         The slice keeps its settings in RAM only and boots with defaults, so
         every emit, including the keepalive, sends all five. A slice that lost
         power is not set up again by the keepalive: the runtime refuses
@@ -220,7 +229,61 @@
         </Sequence>
         <Script code="heater_on := false"/>
       </Fallback>
-      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_setpoint_c}" json="{rlht0_key}"/>
+
+      <!--
+        The culture loop (heater_culture_loop): a PI loop on the liquid
+        thermocouple (TC1) that sets the pad setpoint, around the RLHT's own
+        loop on the pad (TC2). The RLHT's gains are on-time per degree, and
+        at the 10 s period they cannot reach the liquid's hours-long lag
+        directly, so the tree trims the pad instead.
+
+        Every culture_interval_s, while the heater is on and t1_c reads with
+        quality OK:
+          liquid   = t1_c - culture_t1_offset_c (t1_c reads high; runbook)
+          error    = culture_setpoint_c - liquid
+          integral += culture_ki_per_h * error * culture_interval_s / 3600,
+                      held within [0, heater_pad_max_c - culture_setpoint_c]
+                      (the heater can't cool, and the integral never holds
+                      more than the cap can use)
+        The sample keeps the liquid and the integral. On every tick:
+          pad      = culture_setpoint_c + culture_kp * error + integral,
+                     held within [culture_setpoint_c, heater_pad_max_c],
+        with the error from the sampled liquid and the current setpoint, so
+        a changed setpoint, gain or cap applies at once.
+        The integral is not updated while the heater is off or t1_c is not
+        OK, so it holds its value. Each entry to AUTO starts the tree afresh,
+        which resets it. Without the loop, or while t1_c is not OK, the pad
+        is held at heater_pad_setpoint_c as before. A failed read counts as
+        not OK, so the tree keeps running.
+      -->
+      <RunOnce then_skip="false">
+        <Script code="culture_integral_c := 0.0; culture_last_index := -1; culture_liquid_c := 0.0"/>
+      </RunOnce>
+      <Script code="culture_t1_quality := 'NONE'"/>
+      <Fallback name="read_culture_t1">
+        <ReadSignal device_handle="bread0/rlht0" signal_id="t1_c" value="{culture_t1_c}" quality="{culture_t1_quality}"/>
+        <AlwaysSuccess/>
+      </Fallback>
+      <Fallback name="culture_sample">
+        <Sequence>
+          <CheckBool value="{heater_on}" expected="true"/>
+          <CheckBool value="{heater_culture_loop}" expected="true"/>
+          <ScriptCondition code="culture_t1_quality == 'OK'"/>
+          <PeriodicPulseWindow enabled="true" startup_delay_s="0" interval_s="{culture_interval_s}" pulse_s="1" active="{culture_window_active}" pulse_index="{culture_pulse_index}" elapsed_ms="{culture_elapsed_ms}"/>
+          <ScriptCondition code="culture_pulse_index != culture_last_index"/>
+          <Script code="culture_last_index := culture_pulse_index; culture_liquid_c := culture_t1_c - culture_t1_offset_c; culture_integral_c := culture_integral_c + culture_ki_per_h * (culture_setpoint_c - culture_liquid_c) * culture_interval_s / 3600.0; culture_integral_max_c := heater_pad_max_c - culture_setpoint_c; culture_integral_c := culture_integral_c &gt; culture_integral_max_c ? culture_integral_max_c : culture_integral_c; culture_integral_c := culture_integral_c &lt; 0.0 ? 0.0 : culture_integral_c"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+      <Fallback name="pad_target">
+        <Sequence>
+          <CheckBool value="{heater_culture_loop}" expected="true"/>
+          <ScriptCondition code="culture_t1_quality == 'OK' &amp;&amp; culture_last_index &gt;= 0"/>
+          <Script code="culture_pad_c := culture_setpoint_c + culture_kp * (culture_setpoint_c - culture_liquid_c) + culture_integral_c; heater_pad_target_c := culture_pad_c &lt; culture_setpoint_c ? culture_setpoint_c : culture_pad_c; heater_pad_target_c := heater_pad_target_c &gt; heater_pad_max_c ? heater_pad_max_c : heater_pad_target_c"/>
+        </Sequence>
+        <Script code="heater_pad_target_c := heater_pad_setpoint_c"/>
+      </Fallback>
+      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{heater_pad_target_c}" json="{rlht0_key}"/>
       <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht0_sent}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
 
       <Fallback name="write_rlht0_if_emit">
@@ -235,7 +298,7 @@
           <CallDevice device_handle="bread0/rlht0" function_name="set_pid_x1000" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht0_mode_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_mode_args}" reason="{rlht0_emit_reason}"/>
-          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="{heater_pad_setpoint_c}" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_setpoints_args}"/>
+          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="{heater_pad_target_c}" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_setpoints_args}"/>
           <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_setpoints_args}" reason="{rlht0_emit_reason}" success="{rlht0_sent}"/>
         </Sequence>
         <Sequence name="heater_off">
