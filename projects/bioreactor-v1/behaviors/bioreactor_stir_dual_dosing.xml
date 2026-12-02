@@ -243,10 +243,11 @@
           error    = culture_setpoint_c - liquid
           integral += culture_ki_per_h * error * culture_interval_s / 3600,
                       held within [0, heater_pad_max_c - culture_setpoint_c]
-                      (the heater can't cool, and a saturated pad must not
-                      wind it up)
-          pad      = culture_setpoint_c + culture_kp * error + integral,
-                     held within [culture_setpoint_c, heater_pad_max_c]
+                      (the heater can't cool, and the integral never holds
+                      more than the cap can use)
+          pad      = culture_setpoint_c + culture_kp * error + integral
+        The pad is held within [culture_setpoint_c, heater_pad_max_c] on
+        every tick, not only at a sample, so a lowered cap applies at once.
         The integral is not updated while the heater is off or t1_c is not
         OK, so it holds its value. Each entry to AUTO starts the tree afresh,
         which resets it. Without the loop, or while t1_c is not OK, the pad
@@ -268,7 +269,7 @@
           <ScriptCondition code="culture_t1_quality == 'OK'"/>
           <PeriodicPulseWindow enabled="true" startup_delay_s="0" interval_s="{culture_interval_s}" pulse_s="1" active="{culture_window_active}" pulse_index="{culture_pulse_index}" elapsed_ms="{culture_elapsed_ms}"/>
           <ScriptCondition code="culture_pulse_index != culture_last_index"/>
-          <Script code="culture_last_index := culture_pulse_index; culture_error_c := culture_setpoint_c - (culture_t1_c - culture_t1_offset_c); culture_integral_c := culture_integral_c + culture_ki_per_h * culture_error_c * culture_interval_s / 3600.0; culture_integral_max_c := heater_pad_max_c - culture_setpoint_c; culture_integral_c := culture_integral_c &gt; culture_integral_max_c ? culture_integral_max_c : culture_integral_c; culture_integral_c := culture_integral_c &lt; 0.0 ? 0.0 : culture_integral_c; culture_u_c := culture_setpoint_c + culture_kp * culture_error_c + culture_integral_c; culture_pad_c := culture_u_c &lt; culture_setpoint_c ? culture_setpoint_c : culture_u_c; culture_pad_c := culture_pad_c &gt; heater_pad_max_c ? heater_pad_max_c : culture_pad_c"/>
+          <Script code="culture_last_index := culture_pulse_index; culture_error_c := culture_setpoint_c - (culture_t1_c - culture_t1_offset_c); culture_integral_c := culture_integral_c + culture_ki_per_h * culture_error_c * culture_interval_s / 3600.0; culture_integral_max_c := heater_pad_max_c - culture_setpoint_c; culture_integral_c := culture_integral_c &gt; culture_integral_max_c ? culture_integral_max_c : culture_integral_c; culture_integral_c := culture_integral_c &lt; 0.0 ? 0.0 : culture_integral_c; culture_pad_c := culture_setpoint_c + culture_kp * culture_error_c + culture_integral_c"/>
         </Sequence>
         <AlwaysSuccess/>
       </Fallback>
@@ -276,7 +277,7 @@
         <Sequence>
           <CheckBool value="{heater_culture_loop}" expected="true"/>
           <ScriptCondition code="culture_t1_quality == 'OK' &amp;&amp; culture_last_index &gt;= 0"/>
-          <Script code="heater_pad_target_c := culture_pad_c"/>
+          <Script code="heater_pad_target_c := culture_pad_c &lt; culture_setpoint_c ? culture_setpoint_c : culture_pad_c; heater_pad_target_c := heater_pad_target_c &gt; heater_pad_max_c ? heater_pad_max_c : heater_pad_target_c"/>
         </Sequence>
         <Script code="heater_pad_target_c := heater_pad_setpoint_c"/>
       </Fallback>
