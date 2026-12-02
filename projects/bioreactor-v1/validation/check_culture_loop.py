@@ -9,21 +9,22 @@ below computes) and
 culture_interval_s 5, it:
 
 1. leaves heater_culture_loop off, and expects the pad held at 29 C;
-2. turns the loop on with culture_t1_offset_c 0, culture_setpoint_c 26,
+2. turns the loop on with culture_setpoint_c 26,
    culture_kp 10, culture_ki_per_h 0 and heater_pad_max_c 40, and expects
    26 + 10 x (26 - 25) = 36 C;
 3. sets culture_setpoint_c 20, and expects the pad held at 20 C, the
    setpoint, not 20 + 10 x (20 - 25) = -30 C;
 4. sets culture_setpoint_c 30 and heater_pad_max_c 33, and expects 33 C,
    not 80 C;
-5. sets culture_setpoint_c 25 and culture_t1_offset_c 1.0 (a liquid of
-   24 C), and expects 25 + 10 x 1 = 35 C;
+5. sets heater_pad_max_c 40 and culture_setpoint_c 25.5, and expects
+   25.5 + 10 x 0.5 = 30.5 C;
 6. sets culture_interval_s 600 and lets that sample pass. Then, with the
-   next sample 10 minutes away, lowers heater_pad_max_c to 33 and expects
-   33 C at once, not 35; restores 40, sets culture_setpoint_c 24 and expects
-   24 + 10 x 0 = 24 C at once, not 35; then restores 25 and 5 s;
-7. sets culture_kp 0, culture_t1_offset_c 0, culture_setpoint_c 24 (an
-   error of -1) and culture_ki_per_h 72, and expects 24 C; after 20 s sets
+   next sample 10 minutes away, lowers heater_pad_max_c to 28 and expects
+   28 C at once, not 30.5; restores 40, sets culture_setpoint_c 25.2 and
+   expects 25.2 + 10 x 0.2 = 27.2 C at once, not 30.5; then restores 25.5
+   and 5 s;
+7. sets culture_kp 0, culture_setpoint_c 24 (an error of -1) and
+   culture_ki_per_h 72, and expects 24 C; after 20 s sets
    culture_setpoint_c 26 (an error of 1), and expects the pad at 26.1 C
    within 8 s, one sample, then about 0.1 C more per 5 s sample. Reaching
    26.1 that soon shows the integral was held at 0: driven to -0.4, it would
@@ -94,7 +95,6 @@ def main() -> int:
             ok = eventually("loop off: the pad is held at heater_pad_setpoint_c (29 C)", on(29.0), 15)
 
             for name, value in [
-                ("culture_t1_offset_c", 0.0),
                 ("culture_setpoint_c", 26.0),
                 ("culture_kp", 10.0),
                 ("culture_ki_per_h", 0.0),
@@ -105,32 +105,30 @@ def main() -> int:
             ok &= eventually("loop on: 26 + 10 x (26 - 25) = 36 C", on(36.0), 15)
 
             api.set_param("culture_setpoint_c", 20.0)
-            ok &= eventually("a liquid above the setpoint holds the pad at the setpoint (20 C)", on(20.0), 15)
+            ok &= eventually("t1_c above the setpoint holds the pad at the setpoint (20 C)", on(20.0), 15)
 
             api.set_param("heater_pad_max_c", 33.0)
             api.set_param("culture_setpoint_c", 30.0)
             ok &= eventually("the pad is capped at heater_pad_max_c (33 C, not 80)", on(33.0), 15)
 
             api.set_param("heater_pad_max_c", 40.0)
-            api.set_param("culture_setpoint_c", 25.0)
-            api.set_param("culture_t1_offset_c", 1.0)
-            ok &= eventually("culture_t1_offset_c 1.0: a liquid of 24 C gives 35 C", on(35.0), 15)
+            api.set_param("culture_setpoint_c", 25.5)
+            ok &= eventually("a fractional error: 25.5 + 10 x 0.5 = 30.5 C", on(30.5), 15)
 
             api.set_param("culture_interval_s", 600)
             time.sleep(3)  # the interval change starts a sample; the next is 600 s on
-            api.set_param("heater_pad_max_c", 33.0)
-            ok &= eventually("a lowered heater_pad_max_c applies at once (33 C, not 35 until the next sample)", on(33.0), 5)
+            api.set_param("heater_pad_max_c", 28.0)
+            ok &= eventually("a lowered heater_pad_max_c applies at once (28 C, not 30.5 until the next sample)", on(28.0), 5)
             api.set_param("heater_pad_max_c", 40.0)
-            ok &= eventually("the cap raised again: 35 C", on(35.0), 5)
-            api.set_param("culture_setpoint_c", 24.0)
-            ok &= eventually("a changed culture_setpoint_c applies at once (24 C, not 35 until the next sample)", on(24.0), 5)
-            api.set_param("culture_setpoint_c", 25.0)
+            ok &= eventually("the cap raised again: 30.5 C", on(30.5), 5)
+            api.set_param("culture_setpoint_c", 25.2)
+            ok &= eventually("a changed culture_setpoint_c applies at once (27.2 C, not 30.5 until the next sample)", on(27.2), 5)
+            api.set_param("culture_setpoint_c", 25.5)
             api.set_param("culture_interval_s", 5)
-            ok &= eventually("cap and interval restored: 35 C", on(35.0), 15)
+            ok &= eventually("cap and interval restored: 30.5 C", on(30.5), 15)
 
             for name, value in [
                 ("culture_kp", 0.0),
-                ("culture_t1_offset_c", 0.0),
                 ("culture_setpoint_c", 24.0),
                 ("culture_ki_per_h", 72.0),
             ]:

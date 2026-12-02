@@ -73,7 +73,6 @@ operator:
         - { parameter: heater_culture_loop, label: Culture loop }
         - { parameter: culture_setpoint_c, label: Culture setpoint, unit: "°C" }
         - { parameter: heater_pad_max_c, label: Pad max, unit: "°C" }
-        - { parameter: culture_t1_offset_c, label: TC1 reads high by, unit: "°C" }
     - group: Probes
       items:
         - { parameter: compensation_temp_c, label: Compensation temperature, unit: "°C" }
