@@ -336,9 +336,11 @@ that loop's setpoint itself, every `culture_interval_s` (60 s):
   where the error is `culture_setpoint_c` less the liquid and the integral
   grows by `culture_ki_per_h × error` per hour;
 - the pad setpoint stays between `culture_setpoint_c` and
-  `heater_pad_max_c` on every tick, so a lowered cap applies at once, and the
-  integral between 0 and `heater_pad_max_c − culture_setpoint_c`, so it
-  never holds more than the cap can use.
+  `heater_pad_max_c`. Each sample keeps the liquid reading and the integral,
+  and the pad is worked out from them on every tick, so a changed setpoint,
+  gain or cap applies at once. The integral stays between 0 and
+  `heater_pad_max_c − culture_setpoint_c`, so it never holds more than the
+  cap can use.
 
 Set `heater_pad_max_c` a few degrees above the fixed pad that "Choosing the
 pad setpoint" gives for the target: about 26 °C for 23 °C in a 20.5 °C room,
@@ -352,9 +354,8 @@ only moves while the heater is on and `t1_c` reads OK, and each entry to AUTO
 starts it from 0.
 
 The gains are estimates, not tuned on the rig: the liquid follows the pad
-with a gain of about 1 / (1 + k) ≈ 0.48 and a time constant of roughly 3 to
-6 hours (a first-order fit to the overnight runs' settling gives 3–4 h; the
-vessel's heat capacity over its loss gives about 6 h). `culture_kp` 10 puts
+with a gain of about 1 / (1 + k) ≈ 0.48 and a time constant of about 3–4
+hours, from a first-order fit to the overnight runs' settling. `culture_kp` 10 puts
 about 10 °C on the pad per 1 °C of error, and `culture_ki_per_h` 2 puts the
 integral's time constant at 5 hours. TC1 reads in 0.25 °C steps, so each
 step moves the pad setpoint about 2.5 °C at `culture_kp` 10; expect

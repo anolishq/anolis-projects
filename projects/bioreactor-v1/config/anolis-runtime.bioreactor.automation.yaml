@@ -176,7 +176,7 @@ automation:
     # (t1_c less culture_t1_offset_c), between culture_setpoint_c and
     # heater_pad_max_c. heater_pad_setpoint_c is then the fallback while
     # t1_c does not read OK. The gains are estimates for this 8 L vessel
-    # (time constant about 3-6 h, pad-to-liquid gain about 0.48), not yet
+    # (time constant about 3-4 h, pad-to-liquid gain about 0.48), not yet
     # tuned on the rig. heater_pad_max_c is the only bound if t1_c reads
     # wrong but OK, so keep it a few degrees above the pad the target needs
     # (about 26 C for 23 C). culture_t1_offset_c 1.2 is the reworked gen1
