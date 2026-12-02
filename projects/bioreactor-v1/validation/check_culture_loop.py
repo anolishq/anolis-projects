@@ -23,8 +23,8 @@ culture_interval_s 5, it:
    28 C at once, not 30.5; restores 40, sets culture_setpoint_c 25.2 and
    expects 25.2 + 10 x 0.2 = 27.2 C at once, not 30.5; then restores 25.5
    and 5 s;
-7. sets culture_kp 0, culture_setpoint_c 24 (an
-   error of -1) and culture_ki_per_h 72, and expects 24 C; after 20 s sets
+7. sets culture_kp 0, culture_setpoint_c 24 (an error of -1) and
+   culture_ki_per_h 72, and expects 24 C; after 20 s sets
    culture_setpoint_c 26 (an error of 1), and expects the pad at 26.1 C
    within 8 s, one sample, then about 0.1 C more per 5 s sample. Reaching
    26.1 that soon shows the integral was held at 0: driven to -0.4, it would

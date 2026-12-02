@@ -171,8 +171,8 @@ automation:
       max: 65.0
     # The culture loop (behaviors/, "The culture loop"; docs/runbook.md,
     # "Culture loop"): with heater_culture_loop on, the tree sets the pad
-    # setpoint itself every culture_interval_s from the liquid thermocouple
-    # (t1_c), between culture_setpoint_c and
+    # setpoint itself every culture_interval_s from the liquid thermocouple's
+    # reading, t1_c, as reported, between culture_setpoint_c and
     # heater_pad_max_c. heater_pad_setpoint_c is then the fallback while
     # t1_c does not read OK. The gains are estimates for this 8 L vessel
     # (time constant about 3-4 h, pad-to-liquid gain about 0.48), not yet
