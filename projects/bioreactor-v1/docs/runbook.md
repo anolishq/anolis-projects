@@ -519,8 +519,11 @@ other.
 - **Direction.** `pumpN_reverse` runs the pump backwards, at PWM −255, for a
   rig whose tubing is the other way round. The tree reads it when the pump
   starts and keeps that direction until it stops, so a change takes effect
-  the next time it starts and a running pulse never reverses. A Run now press
-  while a scheduled pulse runs extends that pulse in its direction. Nothing in the tree
+  the next time it starts and a running pulse never reverses. Scheduled and
+  Run now pulses that overlap are one run of the pump, in the direction it
+  started with: a Run now press during a scheduled pulse runs in that
+  pulse's direction, and a scheduled pulse that starts during a reversed Run
+  now runs reversed until the pump stops. Nothing in the tree
   changes it: a reversed feed line pulls culture back up the tube.
 - **Schedules with two pumps.** Nothing in this project senses the liquid
   level. A schedule that feeds with one pump and removes with the other
