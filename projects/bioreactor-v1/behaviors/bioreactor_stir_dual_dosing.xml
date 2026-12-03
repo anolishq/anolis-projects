@@ -4,11 +4,11 @@
     Bioreactor run 1 (anolis-provider-bread 0.17.0, DCMT module major 5:
     one control mode per motor):
     - dcmt0 motor 1: the impeller, in closed-loop speed at impeller_rpm
-      (its encoder is on port 1); motor 2: the dosing pump, open loop, on
-      its schedule
+      (its encoder is on port 1); motor 2: pump1
     - dcmt1 motor 1: the turbidity sampler motor, one 18.5 s burst every
-      turbidity_interval_s; motor 2: the sample pump, one pulse per
-      "Sample now" request
+      turbidity_interval_s; motor 2: pump2
+    - pump1 and pump2: the same peristaltic pump logic, on/off at PWM 255,
+      each with Run now, an optional schedule and a direction held per pulse
     - Hold the heater (rlht0) at a pad setpoint, or off, while the impeller
       stirs; the pad setpoint is fixed, or set by the culture loop from the
       liquid thermocouple (TC1)
@@ -32,20 +32,27 @@
       <GetParameter param="impeller_ff_rpm_per_pwm_x1000" value="{impeller_ff_rpm_per_pwm_x1000}"/>
       <GetParameter param="impeller_ff_trim_pwm" value="{impeller_ff_trim_pwm}"/>
 
-      <GetParameterBool param="dose_enable" value="{dose_enable}"/>
-      <GetParameterInt64 param="dose_startup_delay_s" value="{dose_startup_delay_s}"/>
-      <GetParameterInt64 param="dose_interval_s" value="{dose_interval_s}"/>
-      <GetParameterInt64 param="dose_pulse_s" value="{dose_pulse_s}"/>
-      <GetParameterInt64 param="dose_max_pulses_per_hour" value="{dose_max_pulses_per_hour}"/>
+      <GetParameterBool param="pump1_reverse" value="{pump1_reverse}"/>
+      <GetParameterInt64 param="pump1_run_requests" value="{pump1_run_requests}"/>
+      <GetParameterInt64 param="pump1_run_now_s" value="{pump1_run_now_s}"/>
+      <GetParameterBool param="pump1_schedule_enable" value="{pump1_schedule_enable}"/>
+      <GetParameterInt64 param="pump1_startup_delay_s" value="{pump1_startup_delay_s}"/>
+      <GetParameterInt64 param="pump1_interval_s" value="{pump1_interval_s}"/>
+      <GetParameterInt64 param="pump1_pulse_s" value="{pump1_pulse_s}"/>
+      <GetParameterInt64 param="pump1_max_pulses_per_hour" value="{pump1_max_pulses_per_hour}"/>
+      <GetParameterBool param="pump2_reverse" value="{pump2_reverse}"/>
+      <GetParameterInt64 param="pump2_run_requests" value="{pump2_run_requests}"/>
+      <GetParameterInt64 param="pump2_run_now_s" value="{pump2_run_now_s}"/>
+      <GetParameterBool param="pump2_schedule_enable" value="{pump2_schedule_enable}"/>
+      <GetParameterInt64 param="pump2_startup_delay_s" value="{pump2_startup_delay_s}"/>
+      <GetParameterInt64 param="pump2_interval_s" value="{pump2_interval_s}"/>
+      <GetParameterInt64 param="pump2_pulse_s" value="{pump2_pulse_s}"/>
+      <GetParameterInt64 param="pump2_max_pulses_per_hour" value="{pump2_max_pulses_per_hour}"/>
 
       <GetParameterBool param="turbidity_enable" value="{turbidity_enable}"/>
       <GetParameterInt64 param="turbidity_interval_s" value="{turbidity_interval_s}"/>
       <GetParameter param="turbidity_kick_pwm" value="{turbidity_kick_pwm}"/>
       <GetParameter param="turbidity_run_pwm" value="{turbidity_run_pwm}"/>
-
-      <GetParameterInt64 param="sample_requests" value="{sample_requests}"/>
-      <GetParameterInt64 param="sample_request_delay_s" value="{sample_request_delay_s}"/>
-      <GetParameterInt64 param="sample_request_pulse_s" value="{sample_request_pulse_s}"/>
 
       <GetParameterBool param="heater_enable" value="{heater_enable}"/>
       <GetParameter param="heater_pad_setpoint_c" value="{heater_pad_setpoint_c}"/>
@@ -69,7 +76,7 @@
         `sent` is both calls, so a failed one is sent again, on the next tick
         after min_spacing_ms (1 s when it is 0). They come before every motor and heater write
         and every pulse window: they take seconds on the rig, and a window
-        starts its clock on its first tick, so on AUTO entry the dosing and
+        starts its clock on its first tick, so on AUTO entry the pump and
         turbidity schedules start after them. A slow write on a later tick (a
         new compensation_temp_c, or a resend after a failure) still holds a
         running pulse until the next tick.
@@ -99,19 +106,61 @@
         AUTO and enters it again: releasing a hold resumes nothing.
       -->
       <RunOnce then_skip="false">
-        <Script code="dcmt0_released := false; dcmt1_released := false"/>
+        <Script code="dcmt0_released := false; dcmt1_released := false; pump1_was_on := false; pump1_run_pwm := 255; pump2_was_on := false; pump2_run_pwm := 255"/>
       </RunOnce>
 
       <!--
-        The dosing schedule. A schedule the window refuses (a pulse not
-        shorter than its interval) fails it, even with dosing disabled; the
-        second, disabled window then turns the pump off, so the motor writes
-        below still run (anolishq/anolis-projects#103).
+        pump1, on dcmt0 motor 2: a peristaltic pump, on/off at PWM 255 (it barely
+        turns at 60). Both pumps run the same logic; what each is for is the
+        panel's label. It runs while its schedule's window or a Run now pulse
+        is active, so the two overlap rather than queue.
+        - Schedule: pump1_schedule_enable, pump1_startup_delay_s,
+          pump1_interval_s, pump1_pulse_s and pump1_max_pulses_per_hour.
+          A schedule the window refuses (a pulse not shorter than its
+          interval) fails it, even disabled; the second, disabled window then
+          turns it off, so the writes below still run
+          (anolishq/anolis-projects#103).
+        - Run now: one pulse of pump1_run_now_s per increase of
+          pump1_run_requests. Presses while one is pending or running add
+          nothing (max_queued 1). Invalid inputs fail the node with active
+          false; AlwaysSuccess keeps the tree running.
+        - Direction: pump1_reverse is read when the pump starts and held
+          until it stops, so a change takes effect at its next start and a
+          running pulse never reverses. Reverse is PWM -255.
       -->
-      <Fallback name="dose_schedule_or_off">
-        <PeriodicPulseWindow enabled="{dose_enable}" startup_delay_s="{dose_startup_delay_s}" interval_s="{dose_interval_s}" pulse_s="{dose_pulse_s}" max_pulses_per_hour="{dose_max_pulses_per_hour}" active="{dose_active}" pulse_index="{dose_pulse_index}" elapsed_ms="{dose_elapsed_ms}"/>
-        <PeriodicPulseWindow enabled="false" active="{dose_active}" pulse_index="{dose_pulse_index}" elapsed_ms="{dose_elapsed_ms}"/>
+      <Fallback name="pump1_schedule_or_off">
+        <PeriodicPulseWindow enabled="{pump1_schedule_enable}" startup_delay_s="{pump1_startup_delay_s}" interval_s="{pump1_interval_s}" pulse_s="{pump1_pulse_s}" max_pulses_per_hour="{pump1_max_pulses_per_hour}" active="{pump1_scheduled}" pulse_index="{pump1_pulse_index}" elapsed_ms="{pump1_elapsed_ms}"/>
+        <PeriodicPulseWindow enabled="false" active="{pump1_scheduled}" pulse_index="{pump1_pulse_index}" elapsed_ms="{pump1_elapsed_ms}"/>
       </Fallback>
+      <Fallback name="pump1_run_now_or_off">
+        <RequestedPulseWindow request="{pump1_run_requests}" delay_s="0" pulse_s="{pump1_run_now_s}" max_queued="1" active="{pump1_run_now}" queued="{pump1_queued}"/>
+        <AlwaysSuccess/>
+      </Fallback>
+      <Fallback name="pump1_on_or_off">
+        <Sequence>
+          <CheckBool value="{pump1_scheduled}" expected="true"/>
+          <Script code="pump1_on := true"/>
+        </Sequence>
+        <Sequence>
+          <CheckBool value="{pump1_run_now}" expected="true"/>
+          <Script code="pump1_on := true"/>
+        </Sequence>
+        <Script code="pump1_on := false"/>
+      </Fallback>
+      <Fallback name="pump1_direction_at_start">
+        <Sequence>
+          <ScriptCondition code="pump1_on == true &amp;&amp; pump1_was_on == false"/>
+          <Fallback>
+            <Sequence>
+              <CheckBool value="{pump1_reverse}" expected="true"/>
+              <Script code="pump1_run_pwm := -255"/>
+            </Sequence>
+            <Script code="pump1_run_pwm := 255"/>
+          </Fallback>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+      <Script code="pump1_was_on := pump1_on; pump1_pwm := pump1_on == true ? pump1_run_pwm : 0"/>
 
       <!--
         The impeller runs while impeller_enable is on: in closed-loop speed on
@@ -125,15 +174,8 @@
         </Sequence>
         <Script code="impeller_on := false"/>
       </Fallback>
-      <Fallback name="dose_pump_pwm">
-        <Sequence>
-          <CheckBool value="{dose_active}" expected="true"/>
-          <Script code="dose_motor_pwm := 255"/>
-        </Sequence>
-        <Script code="dose_motor_pwm := 0"/>
-      </Fallback>
 
-      <BuildArgsJson arg1_name="impeller_on" arg1_type="bool" arg1_bool="{impeller_on}" arg2_name="impeller_rpm" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="dose_pwm" arg3_type="int64" arg3_num="{dose_motor_pwm}" arg4_name="ff_static" arg4_type="int64" arg4_num="{impeller_ff_static_pwm}" arg5_name="ff_rpm_per_pwm_x1000" arg5_type="int64" arg5_num="{impeller_ff_rpm_per_pwm_x1000}" arg6_name="ff_trim" arg6_type="int64" arg6_num="{impeller_ff_trim_pwm}" json="{dcmt0_key}"/>
+      <BuildArgsJson arg1_name="impeller_on" arg1_type="bool" arg1_bool="{impeller_on}" arg2_name="impeller_rpm" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="pump1_pwm" arg3_type="int64" arg3_num="{pump1_pwm}" arg4_name="ff_static" arg4_type="int64" arg4_num="{impeller_ff_static_pwm}" arg5_name="ff_rpm_per_pwm_x1000" arg5_type="int64" arg5_num="{impeller_ff_rpm_per_pwm_x1000}" arg6_name="ff_trim" arg6_type="int64" arg6_num="{impeller_ff_trim_pwm}" json="{dcmt0_key}"/>
       <EmitOnChangeOrInterval key="{dcmt0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt0_sent}" emit="{dcmt0_emit}" reason="{dcmt0_emit_reason}"/>
 
       <!--
@@ -172,7 +214,7 @@
           <CallDevice device_handle="bread0/dcmt0" function_name="set_motor_modes" args="{dcmt0_mode_args}" reason="{dcmt0_emit_reason}"/>
           <BuildArgsJson arg1_name="loop" arg1_type="string" arg1_str="speed" arg2_name="motor1_target" arg2_type="int64" arg2_num="{impeller_rpm}" arg3_name="motor2_target" arg3_type="int64" arg3_num="0" json="{dcmt0_setpoint_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_setpoint" args="{dcmt0_setpoint_args}" reason="{dcmt0_emit_reason}"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_open_loop_args}"/>
+          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{pump1_pwm}" json="{dcmt0_open_loop_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
         </Sequence>
         <Sequence name="dcmt0_not_stirring">
@@ -188,7 +230,7 @@
           </Fallback>
           <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{dcmt0_off_mode_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_mode" args="{dcmt0_off_mode_args}" reason="{dcmt0_emit_reason}"/>
-          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{dose_motor_pwm}" json="{dcmt0_off_open_loop_args}"/>
+          <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="0" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{pump1_pwm}" json="{dcmt0_off_open_loop_args}"/>
           <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_off_open_loop_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
         </Sequence>
         <AlwaysSuccess/>
@@ -222,25 +264,59 @@
       </Fallback>
 
       <!--
-        The sample pump on dcmt1 motor 2, on/off at PWM 255: one pulse per increase of
-        sample_requests, the operator panel's "Sample now". Presses while one
-        is pending or running add nothing (max_queued 1). Invalid inputs fail
-        the node with active false; AlwaysSuccess keeps the tree running and
-        the pump off.
+        pump2, on dcmt1 motor 2: a peristaltic pump, on/off at PWM 255 (it barely
+        turns at 60). Both pumps run the same logic; what each is for is the
+        panel's label. It runs while its schedule's window or a Run now pulse
+        is active, so the two overlap rather than queue.
+        - Schedule: pump2_schedule_enable, pump2_startup_delay_s,
+          pump2_interval_s, pump2_pulse_s and pump2_max_pulses_per_hour.
+          A schedule the window refuses (a pulse not shorter than its
+          interval) fails it, even disabled; the second, disabled window then
+          turns it off, so the writes below still run
+          (anolishq/anolis-projects#103).
+        - Run now: one pulse of pump2_run_now_s per increase of
+          pump2_run_requests. Presses while one is pending or running add
+          nothing (max_queued 1). Invalid inputs fail the node with active
+          false; AlwaysSuccess keeps the tree running.
+        - Direction: pump2_reverse is read when the pump starts and held
+          until it stops, so a change takes effect at its next start and a
+          running pulse never reverses. Reverse is PWM -255.
       -->
-      <Fallback name="sample_request_or_off">
-        <RequestedPulseWindow request="{sample_requests}" delay_s="{sample_request_delay_s}" pulse_s="{sample_request_pulse_s}" max_queued="1" active="{sample_active}" queued="{sample_queued}"/>
+      <Fallback name="pump2_schedule_or_off">
+        <PeriodicPulseWindow enabled="{pump2_schedule_enable}" startup_delay_s="{pump2_startup_delay_s}" interval_s="{pump2_interval_s}" pulse_s="{pump2_pulse_s}" max_pulses_per_hour="{pump2_max_pulses_per_hour}" active="{pump2_scheduled}" pulse_index="{pump2_pulse_index}" elapsed_ms="{pump2_elapsed_ms}"/>
+        <PeriodicPulseWindow enabled="false" active="{pump2_scheduled}" pulse_index="{pump2_pulse_index}" elapsed_ms="{pump2_elapsed_ms}"/>
+      </Fallback>
+      <Fallback name="pump2_run_now_or_off">
+        <RequestedPulseWindow request="{pump2_run_requests}" delay_s="0" pulse_s="{pump2_run_now_s}" max_queued="1" active="{pump2_run_now}" queued="{pump2_queued}"/>
         <AlwaysSuccess/>
       </Fallback>
-      <Fallback name="sample_pump_pwm">
+      <Fallback name="pump2_on_or_off">
         <Sequence>
-          <CheckBool value="{sample_active}" expected="true"/>
-          <Script code="sample_motor_pwm := 255"/>
+          <CheckBool value="{pump2_scheduled}" expected="true"/>
+          <Script code="pump2_on := true"/>
         </Sequence>
-        <Script code="sample_motor_pwm := 0"/>
+        <Sequence>
+          <CheckBool value="{pump2_run_now}" expected="true"/>
+          <Script code="pump2_on := true"/>
+        </Sequence>
+        <Script code="pump2_on := false"/>
       </Fallback>
+      <Fallback name="pump2_direction_at_start">
+        <Sequence>
+          <ScriptCondition code="pump2_on == true &amp;&amp; pump2_was_on == false"/>
+          <Fallback>
+            <Sequence>
+              <CheckBool value="{pump2_reverse}" expected="true"/>
+              <Script code="pump2_run_pwm := -255"/>
+            </Sequence>
+            <Script code="pump2_run_pwm := 255"/>
+          </Fallback>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+      <Script code="pump2_was_on := pump2_on; pump2_pwm := pump2_on == true ? pump2_run_pwm : 0"/>
 
-      <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{turbidity_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{sample_motor_pwm}" json="{dcmt1_open_loop_args}"/>
+      <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{turbidity_pwm}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{pump2_pwm}" json="{dcmt1_open_loop_args}"/>
       <EmitOnChangeOrInterval key="{dcmt1_open_loop_args}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt1_sent}" emit="{dcmt1_emit}" reason="{dcmt1_emit_reason}"/>
 
       <Fallback name="write_dcmt1_if_emit">

@@ -5,8 +5,8 @@
 | Slot   | Device | Type                                 | I²C address |
 | ------ | ------ | ------------------------------------ | ----------- |
 | bread0 | rlht0  | RLHT (relay heater; TC1 in the liquid, TC2 on the heater pad) | 0x13 |
-| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; dose pump m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20` | 0x14 |
-| bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; sample pump m2): env `gen1_nano_analog1` | 0x15 |
+| bread0 | dcmt0  | DCMT (impeller m1, encoder on port 1; pump1 m2): Slice_DCMT env `gen1_nano_m1enc_speed` with `-DI2C_ADR=20` | 0x14 |
+| bread0 | dcmt1  | DCMT (turbidity motor m1, sensor on port 1 B; pump2 m2): env `gen1_nano_analog1` | 0x15 |
 | ezo0   | ph0    | Atlas EZO-pH                         | 0x63        |
 | ezo0   | do0    | Atlas EZO-DO                         | 0x61        |
 | adafruit0 | room0 | BME280 room air (temperature, pressure, humidity), beside the vessel | 0x76 |
@@ -462,18 +462,26 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `impeller_ff_static_pwm`    | int64 | 0       | Impeller feedforward static PWM, 0–255 (see "Impeller speed loop") |
 | `impeller_ff_rpm_per_pwm_x1000` | int64 | 1494 | Impeller feedforward rpm per PWM x1000, 0–65535 |
 | `impeller_ff_trim_pwm`      | int64 | 20      | Bound on the impeller speed loop's PI trim, PWM 0–255 |
-| `dose_enable`               | bool  | false   | Enable the dose pump (dcmt0 motor 2)  |
-| `dose_startup_delay_s`      | int64 | 60      | Delay before the first dose           |
-| `dose_interval_s`           | int64 | 900     | Interval between doses                |
-| `dose_pulse_s`              | int64 | 5       | Duration of a dose; must be less than `dose_interval_s` |
-| `dose_max_pulses_per_hour`  | int64 | 0       | Rate cap for dosing (0 = unlimited)   |
+| `pump1_reverse`            | bool  | false   | Run pump1 backwards (PWM −255); read when it starts and held until it stops (see "Pumps") |
+| `pump1_run_requests`       | int64 | 0       | Run now counter: each increase runs pump1 once for `pump1_run_now_s` |
+| `pump1_run_now_s`          | int64 | 5       | Length of a Run now pulse, 1–3600 s |
+| `pump1_schedule_enable`    | bool  | false   | Run pump1 on its schedule |
+| `pump1_startup_delay_s`    | int64 | 60      | Delay from enabling the schedule to its first pulse, 0–3600 s |
+| `pump1_interval_s`         | int64 | 900     | Interval between scheduled pulses, 1–86400 s |
+| `pump1_pulse_s`            | int64 | 5       | Length of a scheduled pulse, 1–3600 s; must be less than `pump1_interval_s` |
+| `pump1_max_pulses_per_hour` | int64 | 0      | Rate cap on scheduled pulses (0 = unlimited) |
+| `pump2_reverse`            | bool  | false   | Run pump2 backwards (PWM −255); read when it starts and held until it stops (see "Pumps") |
+| `pump2_run_requests`       | int64 | 0       | Run now counter: each increase runs pump2 once for `pump2_run_now_s` |
+| `pump2_run_now_s`          | int64 | 5       | Length of a Run now pulse, 1–3600 s |
+| `pump2_schedule_enable`    | bool  | false   | Run pump2 on its schedule |
+| `pump2_startup_delay_s`    | int64 | 60      | Delay from enabling the schedule to its first pulse, 0–3600 s |
+| `pump2_interval_s`         | int64 | 900     | Interval between scheduled pulses, 1–86400 s |
+| `pump2_pulse_s`            | int64 | 5       | Length of a scheduled pulse, 1–3600 s; must be less than `pump2_interval_s` |
+| `pump2_max_pulses_per_hour` | int64 | 0      | Rate cap on scheduled pulses (0 = unlimited) |
 | `turbidity_enable`          | bool  | false   | Enable the turbidity sampler (dcmt1 motor 1) |
 | `turbidity_interval_s`      | int64 | 900     | Interval between turbidity bursts, 60–86400 s (see "Turbidity") |
 | `turbidity_kick_pwm`        | int64 | 255     | Turbidity motor PWM for each burst's first second, 0–255 |
 | `turbidity_run_pwm`         | int64 | 128     | Turbidity motor PWM for the rest of the burst, 0–255; it needs about 128 to move |
-| `sample_requests`           | int64 | 0       | "Sample now" counter: each increase runs one sample pulse |
-| `sample_request_delay_s`    | int64 | 0       | Delay from a "Sample now" press to its pulse |
-| `sample_request_pulse_s`    | int64 | 5       | Duration of a "Sample now" pulse      |
 | `heater_enable`             | bool  | false   | Hold the heater at the pad setpoint while the impeller stirs; off turns the heater off (see "Heater") |
 | `heater_pad_setpoint_c`     | double | 0.0    | Pad setpoint, 0–65 °C; 0 is off. The liquid settles well below it. With the culture loop on, the fallback while `t1_c` does not read OK |
 | `heater_pad_kp_pct_x100`    | int64 | 5000    | RLHT pad loop kp x100, % of the relay period per °C, 0–65535 |
@@ -488,24 +496,54 @@ the `automation` or `full` profile; there is no dedicated CLI for them.
 | `command_keepalive_s`       | int64 | 30      | Keepalive interval for motor and heater commands |
 | `command_min_spacing_ms`    | int64 | 500     | Minimum spacing between commands      |
 
-> **A dose must be shorter than its interval.** Each parameter is checked
-> against its own range only, so `dose_interval_s: 3` is accepted while
-> `dose_pulse_s` is 5. The tree then turns the dose pump off, whether or not
-> dosing is enabled, and keeps writing the impeller. The runtime stays in
-> AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling inputs` at
-> ERROR every tick until the schedule is valid again
-> (anolishq/anolis-projects#103). `validation/check_invalid_dose_schedule.py`
-> checks this against mock bread and ezo providers.
+### Pumps
 
-> **"Sample now" runs the sample pump once per press.** The operator panel's
-> button increases `sample_requests` by one; in AUTO the tree runs the pump
-> (dcmt1 motor 2) on at PWM 255, `sample_request_delay_s` after the press,
-> for `sample_request_pulse_s`. A press while a requested pulse is waiting or
-> running adds nothing (`max_queued` 1). The panel refuses a press outside
-> AUTO, since the tree reads presses only while it runs, and while the sample
-> pump's brake is engaged. There is no periodic sampler.
-> `validation/check_sample_now.py` checks this against mock bread and ezo
-> providers.
+bioreactor-v1 has two peristaltic pumps with the same controls: pump1 on
+dcmt0 motor 2 and pump2 on dcmt1 motor 2. What each is for (feed, sample,
+harvest) is its label on the operator panel, in `machine-profile.yaml`; the
+tree treats both alike. A pump runs on/off at PWM 255, since both barely turn
+at 60, while its schedule's pulse or a Run now pulse is active. When both are
+active it runs for as long as either lasts; they don't queue behind each
+other.
+
+- **Run now.** The panel's "Run pump N now" button increases
+  `pumpN_run_requests` by one; in AUTO the tree runs the pump at once for
+  `pumpN_run_now_s`. A press while that pulse runs adds nothing (`max_queued`
+  1). The panel refuses a press outside AUTO, since the tree reads presses
+  only while it runs, and while that pump's brake is engaged.
+- **Schedule.** With `pumpN_schedule_enable` on, the pump runs for
+  `pumpN_pulse_s` every `pumpN_interval_s`, the first pulse
+  `pumpN_startup_delay_s` after the schedule is switched on or AUTO is
+  entered, within `pumpN_max_pulses_per_hour`. Both schedules are off by
+  default. The panel's Run switches neither on; its Stop switches both off.
+- **Direction.** `pumpN_reverse` runs the pump backwards, at PWM −255, for a
+  rig whose tubing is the other way round. The tree reads it when the pump
+  starts and keeps that direction until it stops, so a change takes effect
+  at the next pulse and a running pulse never reverses. Nothing in the tree
+  changes it: a reversed feed line pulls culture back up the tube.
+- **Schedules with two pumps.** Nothing in this project senses the liquid
+  level. A schedule that feeds with one pump and removes with the other
+  relies on both pumps moving what their pulse lengths assume; if the
+  removing pump stalls or its tube comes off, the feeding pump keeps going.
+- **Parameters reset on restart.** Like every parameter here, both schedules
+  are off again after a runtime restart (see "Parameters are not persisted"
+  below); re-enable them after one.
+
+The pump parameters replace the `dose_*` parameters, which were pump1's
+schedule, and `sample_requests`, `sample_request_delay_s` and
+`sample_request_pulse_s` with the "Sample now" button, which were pump2's
+Run now. Values set under the old names don't carry over.
+`validation/check_pumps.py` checks Run now, the schedule and the direction on
+both pumps against mock bread and ezo providers.
+
+> **A pulse must be shorter than its interval.** Each parameter is checked
+> against its own range only, so `pump1_interval_s: 3` is accepted while
+> `pump1_pulse_s` is 5. The tree then turns that pump off, whether or not its
+> schedule is on, and keeps writing the other motor on its DCMT. The runtime
+> stays in AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling
+> inputs` at ERROR every tick until the schedule is valid again
+> (anolishq/anolis-projects#103). `validation/check_invalid_pump_schedule.py`
+> checks this on pump1 against mock bread and ezo providers.
 
 ### Turbidity
 
@@ -518,7 +556,9 @@ then `turbidity_run_pwm` (128) until 18.5 s, then off. The motor needs about
 sensor reads on dcmt1's port 1 terminal B as the raw ADC counts
 `bread0/dcmt1/input_p1b`; turning the counts into turbidity is the analysis'.
 The operator panel shows that raw reading as last polled, every
-`polling.interval_ms` (2.5 s), not an OD.
+`polling.interval_ms` (2.5 s), not an OD. Between bursts the sampler has
+been seen resting both in the liquid and in air on the rig (2026-12-02), so
+`input_p1b` between bursts is not a reading of the liquid.
 The other three input pins are listed in the runtime config's
 `health.excluded_signals`, so their `QUALITY_UNKNOWN` does not mark dcmt1
 stale. `validation/check_turbidity.py` times one burst against the mock
@@ -528,8 +568,8 @@ schedule's start, so the next burst can begin part-way in, at
 cut short; change it with the sampler off, or let
 one burst pass. Each entry to AUTO starts a burst at once, after the pH and
 DO compensation calls, which take seconds on the rig. The tree sends them
-before any motor or heater write, so on AUTO entry the burst and the dosing
-schedule start after them. A slow call during a later kick or dose pulse
+before any motor or heater write, so on AUTO entry the burst and the pump
+schedules start after them. A slow call during a later kick or pump pulse
 still holds it until the next tick: compensation after a change of
 `compensation_temp_c`, or its resend after a failed call.
 
@@ -561,7 +601,7 @@ on the trim. Change the feedforward only from a bench refit.
 Speeds above 200 rpm need the feedforward refitted over PWM 30–255 first, and
 speeds below 30 are untested.
 
-The dose pump (dcmt0 motor 2) runs on/off at PWM 255.
+Pump1 (dcmt0 motor 2) runs on/off at PWM 255 (see "Pumps").
 
 ### Impeller jams
 
@@ -595,6 +635,6 @@ drives the impeller at its first tick.
 | Device       | Channel | Assignment                                     |
 | ------------ | ------- | ---------------------------------------------- |
 | dcmt0 (0x14) | motor1  | Impeller (stirring): closed-loop speed, encoder on port 1, 848 counts per output turn (the firmware default) |
-| dcmt0 (0x14) | motor2  | Dose pump: `dose_*` schedule, open loop        |
+| dcmt0 (0x14) | motor2  | pump1: Run now and `pump1_*` schedule, open loop |
 | dcmt1 (0x15) | motor1  | Turbidity motor: one burst per `turbidity_interval_s`, open loop |
-| dcmt1 (0x15) | motor2  | Sample pump: "Sample now" in automation, open loop |
+| dcmt1 (0x15) | motor2  | pump2: Run now and `pump2_*` schedule, open loop |

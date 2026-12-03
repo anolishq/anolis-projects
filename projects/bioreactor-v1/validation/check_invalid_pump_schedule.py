@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""A dose schedule whose pulse is not shorter than its interval must not stop
+"""A pump schedule whose pulse is not shorter than its interval must not stop
 the bioreactor's motor writes (anolishq/anolis-projects#103).
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
-mode, then, on dcmt0 (motor 1 the impeller in closed speed, motor 2 the dose
-pump):
+mode, then, on dcmt0 (motor 1 the impeller in closed speed, motor 2 pump1):
 
-1. puts the dose mid-pulse with the impeller running, and expects motor 1 in
+1. puts pump1 mid-pulse with the impeller running, and expects motor 1 in
    closed speed at impeller_rpm and motor 2 at PWM 255, and the runtime's log
    to show set_brake(false, false), then set_speed_ff, succeeded before the
    first set_motor_modes; and, after several keepalives, exactly one
@@ -17,11 +16,11 @@ pump):
    impeller_ff_static_pwm 5, impeller_ff_rpm_per_pwm_x1000 1500 and
    impeller_ff_trim_pwm 25, and expects set_speed_ff sent again with them (the mock cannot read the
    feedforward back, so the runtime's call log is read);
-2. with dosing disabled, gives it an invalid schedule, and expects the
+2. with pump1's schedule disabled, gives it an invalid schedule, and expects the
    impeller still to turn off and on: a disabled schedule cannot fail the
    tree;
-3. sets dose_interval_s below dose_pulse_s with dosing on, and expects the
-   dose pump commanded to 0 and the impeller still running;
+3. sets pump1_interval_s below pump1_pulse_s with the schedule on, and expects
+   pump1 commanded to 0 and the impeller still running;
 4. turns the impeller off, and expects motor 1 back in open loop at 0, so
    the writes still run.
 
@@ -30,7 +29,7 @@ which reports a closed-loop motor at its setpoint.
 Needs an anolis-runtime built with automation (0.18.0, for `sent`), and PyYAML.
 
 Usage:
-  check_invalid_dose_schedule.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
+  check_invalid_pump_schedule.py --runtime PATH --bread PATH --ezo PATH [--port N] [--tree PATH]
 
 Exit status: 0 if every check passes, 1 if one fails, 2 on a setup error.
 """
@@ -61,7 +60,7 @@ def write_configs(
     workdir: pathlib.Path, bread: str, ezo: str, port: int, tree: pathlib.Path, poll_ms: int | None = None
 ) -> pathlib.Path:
     bread_doc = yaml.safe_load(BREAD_CONFIG.read_text(encoding="utf-8"))
-    bread_doc["hardware"]["bus_path"] = "mock://bioreactor-dose-check"
+    bread_doc["hardware"]["bus_path"] = "mock://bioreactor-pump-check"
     bread_doc["hardware"].pop("max_bus_hz", None)
     for device in bread_doc["devices"]:
         device.pop("command_watchdog_ms", None)
@@ -71,7 +70,7 @@ def write_configs(
     # The tree calls ezo0 (pH and DO compensation), and the runtime refuses a
     # tree that names a provider the config does not declare (anolis#808).
     ezo_doc = yaml.safe_load(EZO_CONFIG.read_text(encoding="utf-8"))
-    ezo_doc["hardware"]["bus_path"] = "mock://bioreactor-dose-check-ezo"
+    ezo_doc["hardware"]["bus_path"] = "mock://bioreactor-pump-check-ezo"
     ezo_path = workdir / "provider-ezo.yaml"
     ezo_path.write_text(yaml.safe_dump(ezo_doc, sort_keys=False), encoding="utf-8")
 
@@ -180,7 +179,7 @@ def main() -> int:
     parser.add_argument("--tree", type=pathlib.Path, default=TREE, help="behavior tree to run (default: this project's)")
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="bioreactor-dose-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="bioreactor-pump-schedule-check-") as tmp:
         workdir = pathlib.Path(tmp)
         config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree)
         log = (workdir / "runtime.log").open("w")
@@ -192,10 +191,10 @@ def main() -> int:
             for name, value in [
                 ("impeller_enable", True),
                 ("impeller_rpm", 100),
-                ("dose_enable", True),
-                ("dose_startup_delay_s", 0),
-                ("dose_interval_s", 120),
-                ("dose_pulse_s", 60),
+                ("pump1_schedule_enable", True),
+                ("pump1_startup_delay_s", 0),
+                ("pump1_interval_s", 120),
+                ("pump1_pulse_s", 60),
                 ("command_keepalive_s", 2),
             ]:
                 api.set_param(name, value)
@@ -206,7 +205,7 @@ def main() -> int:
                 api.mode("dcmt0", 1) == "closed_speed" and api.motor("dcmt0", "motor1_value") == rpm
             )
             stopped = lambda: api.mode("dcmt0", 1) == "open_loop" and api.motor("dcmt0", "motor1_value") == 0  # noqa: E731
-            ok = eventually("the dose is mid-pulse (dcmt0 motor 2 at 255)", lambda: api.motor("dcmt0", "motor2_value") == 255, 15)
+            ok = eventually("pump1 is mid-pulse (dcmt0 motor 2 at 255)", lambda: api.motor("dcmt0", "motor2_value") == 255, 15)
             ok &= eventually("the impeller runs in closed speed at 100", impeller(100), 15)
             if not ok:
                 return 2
@@ -254,21 +253,21 @@ def main() -> int:
             ff_first &= eventually("new feedforward parameters are sent (static 5, 1500, trim 25)", sent(ff_call.format(1500, 5, 25)), 10)
 
             # A disabled schedule's inputs cannot fail the tree.
-            api.set_param("dose_enable", False)
-            api.set_param("dose_interval_s", 3)  # below dose_pulse_s = 60, with dosing off
+            api.set_param("pump1_schedule_enable", False)
+            api.set_param("pump1_interval_s", 3)  # below pump1_pulse_s = 60, with the schedule off
             api.set_param("impeller_enable", False)
             ok = eventually(
-                "with dosing off and scheduled invalidly, the impeller can be turned off (motor 1 open loop at 0)",
+                "with the schedule off and invalid, the impeller can be turned off (motor 1 open loop at 0)",
                 stopped,
                 10,
             )
             api.set_param("impeller_enable", True)
             ok &= eventually("the impeller runs again", impeller(100), 10)
 
-            # An invalid schedule with dosing on turns the pump off.
-            api.set_param("dose_enable", True)
+            # An invalid schedule, switched on, turns the pump off.
+            api.set_param("pump1_schedule_enable", True)
             ok &= eventually(
-                "with dose_pulse_s > dose_interval_s, the dose pump is commanded off (dcmt0 motor 2 at 0)",
+                "with pump1_pulse_s > pump1_interval_s, pump1 is commanded off (dcmt0 motor 2 at 0)",
                 lambda: api.motor("dcmt0", "motor2_value") == 0,
                 10,
             )
