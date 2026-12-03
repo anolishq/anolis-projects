@@ -116,7 +116,8 @@ automation:
     # 60). What each is for is the operator panel's label. A pump runs while
     # its schedule or a Run now pulse is active (docs/runbook.md, "Pumps"):
     # - pumpN_reverse: run it backwards (PWM -255). Read when the pump
-    #   starts and held until it stops, so it takes effect at the next pulse.
+    #   starts and held until it stops, so it takes effect the next time the
+    #   pump starts.
     # - pumpN_run_requests: each increase ("Run now") runs it once for
     #   pumpN_run_now_s.
     # - pumpN_schedule_enable and the rest: a pulse of pumpN_pulse_s every

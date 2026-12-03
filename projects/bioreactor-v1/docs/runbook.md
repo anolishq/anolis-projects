@@ -519,7 +519,8 @@ other.
 - **Direction.** `pumpN_reverse` runs the pump backwards, at PWM −255, for a
   rig whose tubing is the other way round. The tree reads it when the pump
   starts and keeps that direction until it stops, so a change takes effect
-  at the next pulse and a running pulse never reverses. Nothing in the tree
+  the next time it starts and a running pulse never reverses. A Run now press
+  while a scheduled pulse runs extends that pulse in its direction. Nothing in the tree
   changes it: a reversed feed line pulls culture back up the tube.
 - **Schedules with two pumps.** Nothing in this project senses the liquid
   level. A schedule that feeds with one pump and removes with the other
@@ -538,8 +539,9 @@ both pumps against mock bread and ezo providers.
 
 > **A pulse must be shorter than its interval.** Each parameter is checked
 > against its own range only, so `pump1_interval_s: 3` is accepted while
-> `pump1_pulse_s` is 5. The tree then turns that pump off, whether or not its
-> schedule is on, and keeps writing the other motor on its DCMT. The runtime
+> `pump1_pulse_s` is 5. The tree then runs no scheduled pulse on that pump,
+> whether or not its schedule is on; Run now still runs it, and the other
+> motor on its DCMT is still written. The runtime
 > stays in AUTO, and logs `[PeriodicPulseWindowNode] Invalid scheduling
 > inputs` at ERROR every tick until the schedule is valid again
 > (anolishq/anolis-projects#103). `validation/check_invalid_pump_schedule.py`

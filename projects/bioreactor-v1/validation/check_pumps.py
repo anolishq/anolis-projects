@@ -9,18 +9,21 @@ mode, as check_invalid_pump_schedule.py does, then, with the impeller running
 and the turbidity sampler off, for each pump in turn:
 
 1. expects it off with no request and its schedule off (the default);
-2. increases pumpN_run_requests, as the Run now button does, and expects the
-   motor at PWM 255, then 0 after pumpN_run_now_s, and no second pulse;
-3. presses three times at once and expects one pulse (max_queued 1);
-4. sets pumpN_reverse and presses, and expects PWM -255; clears it during
-   that pulse and expects the pulse to finish at -255; then presses and
-   expects 255;
-5. switches its schedule on (first pulse after 1 s, every 8 s, 2 s each) and
-   expects a pulse at 255, a pause, and another; sets pumpN_reverse between
-   pulses and expects the next scheduled pulse at -255; switches the
-   schedule off and expects the pump off;
-6. throughout, expects the device's other motor unchanged: the impeller in
+2. increases pumpN_run_requests, as the Run now button does, and expects one
+   pulse at PWM 255 lasting pumpN_run_now_s (3 s, read as 2-4.5 s), and no
+   second pulse;
+3. presses three times at once and expects one such pulse (max_queued 1),
+   not two back to back;
+4. sets pumpN_reverse and presses, clears it on the pulse's first read, and
+   expects the whole pulse at -255; then presses and expects 255;
+5. switches its schedule on (first pulse after 1 s, every 10 s, 4 s each),
+   sets pumpN_reverse on the first pulse's first read and expects that pulse
+   at 255 to its end and the next at -255; switches the schedule off and
+   expects the pump off;
+6. at the end, expects the device's other motor unchanged: the impeller in
    closed speed at 60 on dcmt0, the turbidity motor at 0 on dcmt1.
+
+The runtime polls every 200 ms here, so a pulse's length can be read.
 
 Needs an anolis-runtime built with automation (0.18.0), and PyYAML.
 
@@ -54,53 +57,74 @@ def check_pump(api: Api, n: int, device: str, other, other_name: str) -> bool:
             requests += 1
             api.set_param(f"{p}_run_requests", requests)
 
+    def pulse(start_within: float, during=None) -> tuple[list[int | None], float | None]:
+        """The values of the next pulse, from its first nonzero read to the
+        next 0, and its length; `during` runs once, on the pulse's first read."""
+        deadline = time.monotonic() + start_within
+        while pwm() == 0:
+            if time.monotonic() > deadline:
+                return [], None
+            time.sleep(0.1)
+        t0 = time.monotonic()
+        values = [pwm()]
+        if during is not None:
+            during()
+        while values[-1] != 0 and time.monotonic() - t0 < 20:
+            time.sleep(0.1)
+            values.append(pwm())
+        return sorted(set(values), key=str), time.monotonic() - t0
+
+    def expect(what: str, got, length, want: set, low: float, high: float) -> bool:
+        good = length is not None and set(got) == want and low <= length <= high
+        shown = "no pulse" if length is None else f"{got}, {length:.1f} s"
+        print(f"{'PASS' if good else 'FAIL'} {p}: {what} ({shown}; want {sorted(want)}, {low}-{high} s)")
+        return good
+
     print(f"INFO {p} ({device} motor 2)")
     ok = stays(f"{p}: no request, schedule off: off", lambda: pwm() == 0, 3)
 
+    # pumpN_run_now_s is 3: a pulse reads 2-4.5 s, given the 2 Hz tick and the
+    # 200 ms poll; two back-to-back pulses read 6 s.
     press()
-    ok &= eventually(f"{p}: Run now runs it forward (255)", lambda: pwm() == 255, 5)
-    ok &= eventually(f"{p}: and stops after {p}_run_now_s", lambda: pwm() == 0, 8)
+    ok &= expect("Run now: one forward pulse of pumpN_run_now_s", *pulse(5), {255, 0}, 2.0, 4.5)
     ok &= stays(f"{p}: no second pulse without a second press", lambda: pwm() == 0, 4)
 
     press(3)
-    ok &= eventually(f"{p}: three presses at once: it runs", lambda: pwm() == 255, 5)
-    ok &= eventually(f"{p}: and stops", lambda: pwm() == 0, 8)
-    ok &= stays(f"{p}: three presses at once run one pulse (max_queued 1)", lambda: pwm() == 0, 5)
+    ok &= expect("three presses at once: one pulse (max_queued 1)", *pulse(5), {255, 0}, 2.0, 4.5)
+    ok &= stays(f"{p}: and no second one", lambda: pwm() == 0, 5)
 
     api.set_param(f"{p}_reverse", True)
     press()
-    ok &= eventually(f"{p}: with {p}_reverse, Run now runs it backwards (-255)", lambda: pwm() == -255, 5)
-    api.set_param(f"{p}_reverse", False)
-    seen: set[int | None] = set()
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        value = pwm()
-        seen.add(value)
-        if value == 0:
-            break
-        time.sleep(0.2)
-    held = seen <= {-255, 0} and 0 in seen
-    print(f"{'PASS' if held else 'FAIL'} {p}: cleared mid-pulse, the pulse finishes backwards (seen {sorted(seen, key=str)})")
-    ok &= held
+    ok &= expect(
+        f"Run now with {p}_reverse, cleared mid-pulse: the pulse runs backwards to its end",
+        *pulse(5, lambda: api.set_param(f"{p}_reverse", False)),
+        {-255, 0},
+        2.0,
+        4.5,
+    )
     press()
-    ok &= eventually(f"{p}: the next pulse runs forward again (255)", lambda: pwm() == 255, 5)
-    ok &= eventually(f"{p}: and stops", lambda: pwm() == 0, 8)
+    ok &= expect("the next Run now runs forward", *pulse(5), {255, 0}, 2.0, 4.5)
 
+    # A scheduled pulse holds its direction too: reverse set mid-pulse leaves
+    # it forward, and the next scheduled pulse runs backwards.
     for name, value in [
         (f"{p}_startup_delay_s", 1),
-        (f"{p}_interval_s", 8),
-        (f"{p}_pulse_s", 2),
+        (f"{p}_interval_s", 10),
+        (f"{p}_pulse_s", 4),
         (f"{p}_schedule_enable", True),
     ]:
         api.set_param(name, value)
-    ok &= eventually(f"{p}: the schedule's first pulse (255)", lambda: pwm() == 255, 5)
-    ok &= eventually(f"{p}: ends", lambda: pwm() == 0, 5)
-    api.set_param(f"{p}_reverse", True)
-    ok &= eventually(f"{p}: with {p}_reverse set between pulses, the next scheduled pulse runs backwards (-255)", lambda: pwm() == -255, 10)
-    ok &= eventually(f"{p}: ends", lambda: pwm() == 0, 5)
+    ok &= expect(
+        f"a scheduled pulse with {p}_reverse set mid-pulse runs forward to its end",
+        *pulse(5, lambda: api.set_param(f"{p}_reverse", True)),
+        {255, 0},
+        3.0,
+        5.5,
+    )
+    ok &= expect("the next scheduled pulse runs backwards", *pulse(10), {-255, 0}, 3.0, 5.5)
     api.set_param(f"{p}_schedule_enable", False)
     api.set_param(f"{p}_reverse", False)
-    ok &= stays(f"{p}: schedule off: off", lambda: pwm() == 0, 10)
+    ok &= stays(f"{p}: schedule off: off", lambda: pwm() == 0, 12)
     ok &= eventually(f"{p}: {other_name} unchanged", other, 5)
     return ok
 
@@ -116,7 +140,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="bioreactor-pumps-check-") as tmp:
         workdir = pathlib.Path(tmp)
-        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree)
+        config = write_configs(workdir, args.bread, args.ezo, args.port, args.tree, poll_ms=200)
         log = (workdir / "runtime.log").open("w")
         proc = subprocess.Popen([args.runtime, "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
         api = Api(args.port)

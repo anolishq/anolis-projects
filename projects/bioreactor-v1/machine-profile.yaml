@@ -91,7 +91,7 @@ operator:
         - { parameter: pump1_pulse_s, label: For, unit: s }
         - { parameter: pump1_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
         - { parameter: pump1_run_now_s, label: Run now for, unit: s }
-        - { parameter: pump1_reverse, label: Reverse (from the next pulse) }
+        - { parameter: pump1_reverse, label: Reverse (from the pump's next start) }
     - group: Pump 2
       items:
         - { parameter: pump2_schedule_enable, label: Schedule on }
@@ -100,7 +100,7 @@ operator:
         - { parameter: pump2_pulse_s, label: For, unit: s }
         - { parameter: pump2_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
         - { parameter: pump2_run_now_s, label: Run now for, unit: s }
-        - { parameter: pump2_reverse, label: Reverse (from the next pulse) }
+        - { parameter: pump2_reverse, label: Reverse (from the pump's next start) }
     # One 18.5 s burst per interval (docs/runbook.md, "Turbidity").
     - group: Turbidity
       items:
