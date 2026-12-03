@@ -79,31 +79,46 @@ operator:
     - group: Probes
       items:
         - { parameter: compensation_temp_c, label: Compensation temperature, unit: "°C" }
-    - group: Dosing
+    # Two peristaltic pumps with the same controls (docs/runbook.md, "Pumps"):
+    # pump1 on dcmt0 motor 2, pump2 on dcmt1 motor 2. What each is for
+    # (feed, sample, harvest) belongs in its group label and its Run now
+    # label; the tree treats both alike.
+    - group: Pump 1
       items:
-        - { parameter: dose_enable, label: "On" }
-        - { parameter: dose_startup_delay_s, label: First dose after, unit: s }
-        - { parameter: dose_interval_s, label: Every, unit: s }
-        - { parameter: dose_pulse_s, label: For, unit: s }
-        - { parameter: dose_max_pulses_per_hour, label: Max doses per hour (0 = no limit) }
+        - { parameter: pump1_schedule_enable, label: Schedule on }
+        - { parameter: pump1_startup_delay_s, label: First pulse after, unit: s }
+        - { parameter: pump1_interval_s, label: Every, unit: s }
+        - { parameter: pump1_pulse_s, label: For, unit: s }
+        - { parameter: pump1_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
+        - { parameter: pump1_run_now_s, label: Run now for, unit: s }
+        - { parameter: pump1_reverse, label: Reverse (from the pump's next start) }
+    - group: Pump 2
+      items:
+        - { parameter: pump2_schedule_enable, label: Schedule on }
+        - { parameter: pump2_startup_delay_s, label: First pulse after, unit: s }
+        - { parameter: pump2_interval_s, label: Every, unit: s }
+        - { parameter: pump2_pulse_s, label: For, unit: s }
+        - { parameter: pump2_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
+        - { parameter: pump2_run_now_s, label: Run now for, unit: s }
+        - { parameter: pump2_reverse, label: Reverse (from the pump's next start) }
     # One 18.5 s burst per interval (docs/runbook.md, "Turbidity").
     - group: Turbidity
       items:
         - { parameter: turbidity_enable, label: "On" }
         - { parameter: turbidity_interval_s, label: Every, unit: s }
-    - group: Sampler
-      items:
-        - { parameter: sample_request_delay_s, label: Sample now after, unit: s }
-        - { parameter: sample_request_pulse_s, label: Sample now for, unit: s }
-  # "Sample now" runs the sample pump (dcmt1 motor 2) once per press
+  # Run now runs a pump once per press, for its pumpN_run_now_s
   # (RequestedPulseWindow, anolis 0.9.0+).
   actions:
-    # Checked at each press (anolis 0.10.0, workbench 0.30.0): the sample pump
-    # refuses every pulse while its brake is engaged.
-    - label: Sample now
-      parameter: sample_requests
+    # Checked at each press (anolis 0.10.0, workbench 0.30.0): a pump refuses
+    # every pulse while its brake is engaged.
+    - label: Run pump 1 now
+      parameter: pump1_run_requests
       require:
-        - { signal: bread0/dcmt1/motor2_brake, equals: false, message: "Release the sample pump's brake" }
+        - { signal: bread0/dcmt0/motor2_brake, equals: false, message: "Release pump 1's brake" }
+    - label: Run pump 2 now
+      parameter: pump2_run_requests
+      require:
+        - { signal: bread0/dcmt1/motor2_brake, equals: false, message: "Release pump 2's brake" }
   # After a watchdog-trip clear (anolis 0.10.1, workbench 0.31.0): a DCMT's
   # trip engages both brakes, and in MANUAL nothing turns until they are
   # released; entering AUTO releases them. The RLHT needs nothing after its
@@ -124,14 +139,15 @@ operator:
   run:
     label: Run
     start:
-      enable: [impeller_enable, heater_enable, dose_enable, turbidity_enable]
+      # The pumps' schedules stay as set: each is switched on in its own group.
+      enable: [impeller_enable, heater_enable, turbidity_enable]
       mode: AUTO
       # No brake check: each entry to AUTO releases both DCMTs' brakes at
       # its first write (docs/runbook.md, "FAULT and the e-stop brake the
       # motors"). A firmware hold or latched fault refuses that release;
       # clear it first.
     stop:
-      disable: [impeller_enable, heater_enable, dose_enable, turbidity_enable]
+      disable: [impeller_enable, heater_enable, turbidity_enable, pump1_schedule_enable, pump2_schedule_enable]
       mode: IDLE
 
 # Pinned artifact versions for bundle CI.

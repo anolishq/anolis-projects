@@ -30,7 +30,7 @@ devices:
     command_watchdog_ms: 10000
   - id: dcmt0
     type: dcmt
-    label: Reactor Stirring + Dosing (m1 impeller, m2 dose pump)
+    label: Reactor Stirring + Pump 1 (m1 impeller, m2 pump1)
     address: 0x14
     # Firmware command watchdog (bread >=0.3.5 + DCMT firmware with
     # CMD_WATCHDOG caps): auto-brake if the bus goes silent this long.
@@ -45,7 +45,7 @@ devices:
     encoders: true
   - id: dcmt1
     type: dcmt
-    label: Reactor Turbidity + Sampling (m1 turbidity motor, m2 sample pump)
+    label: Reactor Turbidity + Pump 2 (m1 turbidity motor, m2 pump2)
     address: 0x15
     command_watchdog_ms: 5000
     # No encoders: the gen1_nano_analog1 build has port 1 as analog inputs

@@ -111,28 +111,86 @@ automation:
       default: 20
       min: 0
       max: 255
-    # The dosing pump, dcmt0 motor 2, open loop on its schedule, on/off at
-    # PWM 255 (it barely turns at 60). dose_max_pulses_per_hour 0 means no
-    # rate cap: an enabled pump runs its schedule.
-    - name: dose_enable
+    # Two peristaltic pumps with the same controls: pump1 on dcmt0 motor 2,
+    # pump2 on dcmt1 motor 2, each on/off at PWM 255 (they barely turn at
+    # 60). What each is for is the operator panel's label. A pump runs while
+    # its schedule or a Run now pulse is active (docs/runbook.md, "Pumps"):
+    # - pumpN_reverse: run it backwards (PWM -255). Read when the pump
+    #   starts and held until it stops, so it takes effect the next time the
+    #   pump starts.
+    # - pumpN_run_requests: each increase ("Run now") runs it once for
+    #   pumpN_run_now_s.
+    # - pumpN_schedule_enable and the rest: a pulse of pumpN_pulse_s every
+    #   pumpN_interval_s, the first pumpN_startup_delay_s after it is enabled;
+    #   pumpN_max_pulses_per_hour 0 means no rate cap. Off by default.
+    - name: pump1_reverse
       type: bool
       default: false
-    - name: dose_startup_delay_s
+    - name: pump1_run_requests
       type: int64
-      default: 60
+      default: 0
       min: 0
-      max: 3600
-    - name: dose_interval_s
-      type: int64
-      default: 900
-      min: 1
-      max: 86400
-    - name: dose_pulse_s
+      max: 1000000000
+    - name: pump1_run_now_s
       type: int64
       default: 5
       min: 1
       max: 3600
-    - name: dose_max_pulses_per_hour
+    - name: pump1_schedule_enable
+      type: bool
+      default: false
+    - name: pump1_startup_delay_s
+      type: int64
+      default: 60
+      min: 0
+      max: 3600
+    - name: pump1_interval_s
+      type: int64
+      default: 900
+      min: 1
+      max: 86400
+    - name: pump1_pulse_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump1_max_pulses_per_hour
+      type: int64
+      default: 0
+      min: 0
+      max: 3600
+    - name: pump2_reverse
+      type: bool
+      default: false
+    - name: pump2_run_requests
+      type: int64
+      default: 0
+      min: 0
+      max: 1000000000
+    - name: pump2_run_now_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump2_schedule_enable
+      type: bool
+      default: false
+    - name: pump2_startup_delay_s
+      type: int64
+      default: 60
+      min: 0
+      max: 3600
+    - name: pump2_interval_s
+      type: int64
+      default: 900
+      min: 1
+      max: 86400
+    - name: pump2_pulse_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump2_max_pulses_per_hour
       type: int64
       default: 0
       min: 0
@@ -161,24 +219,6 @@ automation:
       default: 128
       min: 0
       max: 255
-    # The sample pump, dcmt1 motor 2, on/off at PWM 255. Each increase of
-    # sample_requests ("Sample now") runs it once, sample_request_delay_s
-    # later, for sample_request_pulse_s.
-    - name: sample_requests
-      type: int64
-      default: 0
-      min: 0
-      max: 1000000000
-    - name: sample_request_delay_s
-      type: int64
-      default: 0
-      min: 0
-      max: 3600
-    - name: sample_request_pulse_s
-      type: int64
-      default: 5
-      min: 1
-      max: 3600
     # The heater (rlht0), in a loop closed on the pad thermocouple: the
     # behavior tree holds the pad at heater_pad_setpoint_c while
     # heater_enable is on, and turns the heater off while it is off. The

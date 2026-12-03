@@ -62,8 +62,8 @@ earlier firmware does not offer. Each board has its own environment:
 | Slice | Address | Build |
 | --- | --- | --- |
 | RLHT | 0x13 | `PLATFORMIO_BUILD_FLAGS="-DRLHT_NO_RISE_DELTA_C=-1.0e9" pio run -e gen1_nano -t upload` |
-| DCMT (impeller, dose pump) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20" pio run -e gen1_nano_m1enc_speed -t upload` |
-| DCMT (turbidity, sample pump) | 0x15 | `pio run -e gen1_nano_analog1 -t upload` |
+| DCMT (impeller, pump1) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DI2C_ADR=20" pio run -e gen1_nano_m1enc_speed -t upload` |
+| DCMT (turbidity, pump2) | 0x15 | `pio run -e gen1_nano_analog1 -t upload` |
 
 `gen1_nano_m1enc_speed` builds the impeller's encoder on port 1 with the speed
 loop, at the firmware's default 848 counts per output turn, which is this
@@ -365,7 +365,7 @@ brief, the happy path:
 ```bash
 # 1. disable behavior outputs while still in AUTO (tree zeroes on next tick):
 # (anolis_api from §4: the token goes to curl on stdin)
-for p in impeller_enable dose_enable turbidity_enable; do
+for p in impeller_enable turbidity_enable pump1_schedule_enable pump2_schedule_enable; do
   anolis_api -X POST localhost:8080/v0/parameters -H 'content-type: application/json' -d "{\"name\":\"$p\",\"value\":false}"; done
 sleep 3
 # 2. AUTO → MANUAL — the safe-state hooks fire HERE and zero both DCMTs:
@@ -432,7 +432,7 @@ runs again with `--with-observability`, Signal History refreshes every 30 s,
 the automation tree's result is logged once rather than on every tick, run
 records are synced to storage before the API answers, a write InfluxDB rejects
 is dropped rather than retried, a device call automation keeps failing puts the
-runtime in FAULT (three in a row by default; a dose-pump write refused three
+runtime in FAULT (three in a row by default; a pump write refused three
 times in AUTO now faults, and since anolis 0.18.0 a refused send
 is retried about every 500 ms, so that is within a couple of seconds), and the operator panel's
 `experiment` is now `run`: with workbench 0.29.0, Start run runs the groups

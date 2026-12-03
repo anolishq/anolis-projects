@@ -1,6 +1,6 @@
 # Bioreactor v1
 
-Stirred bioreactor with closed-loop impeller speed, dosing, turbidity sampling,
+Stirred bioreactor with closed-loop impeller speed, two peristaltic pumps, turbidity sampling,
 temperature control, pH, and dissolved oxygen sensing.
 
 ## Hardware topology
@@ -8,8 +8,8 @@ temperature control, pH, and dissolved oxygen sensing.
 | Provider | Device | Role |
 |---|---|---|
 | bread0 (CRUMBS) | rlht0 (0x13) | Temperature (thermocouple inputs, relay heater control) |
-| bread0 (CRUMBS) | dcmt0 (0x14) | Impeller (m1, closed-loop speed on its encoder), dose pump (m2) |
-| bread0 (CRUMBS) | dcmt1 (0x15) | Turbidity motor (m1; sensor on port 1 B), sample pump (m2) |
+| bread0 (CRUMBS) | dcmt0 (0x14) | Impeller (m1, closed-loop speed on its encoder), pump1 (m2) |
+| bread0 (CRUMBS) | dcmt1 (0x15) | Turbidity motor (m1; sensor on port 1 B), pump2 (m2) |
 | ezo0 (EZO) | ph0 (0x63) | pH sensor |
 | ezo0 (EZO) | do0 (0x61) | Dissolved oxygen sensor |
 
@@ -31,8 +31,8 @@ board generation is a build flag and cannot be read over the bus.
 ## Behavior tree
 
 `behaviors/bioreactor_stir_dual_dosing.xml` — holds the impeller at `impeller_rpm` in closed-loop
-speed, runs the dose pump on its schedule and the turbidity motor in timed bursts, runs the sample pump on
-"Sample now", and holds the heater only while the impeller stirs (see docs/runbook.md).
+speed, runs the turbidity motor in timed bursts, runs pump1 and pump2 on Run now and their optional
+schedules, and holds the heater only while the impeller stirs (see docs/runbook.md).
 
 ## Quick start
 

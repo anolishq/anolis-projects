@@ -5,7 +5,7 @@ turbidity_kick_pwm for the first second, then turbidity_run_pwm, off at
 
 Runs the bioreactor-v1 automation config and behavior tree on a local
 anolis-runtime, against anolis-provider-bread and anolis-provider-ezo in mock
-mode, as check_invalid_dose_schedule.py does, with the runtime polling every
+mode, as check_invalid_pump_schedule.py does, with the runtime polling every
 200 ms so the burst's steps can be timed, then:
 
 1. with the impeller running, sets turbidity_kick_pwm 200 and
@@ -15,7 +15,7 @@ mode, as check_invalid_dose_schedule.py does, with the runtime polling every
 2. expects 200 first, then 150, then 0, with 150 reached within 2 s of the
    start and 0 between 17.5 s and 20 s after it (the 2 Hz tick and the poll
    each add up to a step's worth of delay);
-3. expects no second burst before the interval, and the sample pump
+3. expects no second burst before the interval, and pump2
    (motor 2) at 0 throughout;
 4. disables it mid-burst and expects motor 1 at 0.
 5. back in MANUAL, with the sampler enabled, a new compensation temperature
@@ -40,7 +40,7 @@ import sys
 import tempfile
 import time
 
-from check_invalid_dose_schedule import TREE, Api, eventually, stays, write_configs
+from check_invalid_pump_schedule import TREE, Api, eventually, stays, write_configs
 from check_heater import Log, logged
 
 
@@ -109,7 +109,7 @@ def main() -> int:
                 )
                 ok &= timed
             pump_off = all(m2 == 0 for _, _, m2 in samples)
-            print(f"{'PASS' if pump_off else 'FAIL'} the sample pump (motor 2) stays at 0")
+            print(f"{'PASS' if pump_off else 'FAIL'} pump2 (motor 2) stays at 0")
             ok &= pump_off
 
             ok &= stays("no second burst before the interval", lambda: motor1() == 0, 5)
@@ -121,7 +121,7 @@ def main() -> int:
             # impeller's and the turbidity sampler's writes: on the rig they
             # take seconds, and after the kick they held it at 255 for 6.5 s.
             # This checks the order of the calls; it does not see where the
-            # dose window ticks. A new temperature and impeller speed make
+            # pump1 window ticks. A new temperature and impeller speed make
             # the router log those calls again; the log is read up to here
             # first, so a tick still running as MANUAL lands can't hide them.
             api.post("/v0/mode", {"mode": "MANUAL"})
