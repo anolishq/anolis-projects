@@ -15,8 +15,10 @@
   `host/prep-raspberrypi-os.sh` once on a new Pi (and reboot if it says so) before
   launching anything; `--check` reports without changing.
 - **Level shifter**: a BSS138-type MOSFET board sits between the Pi (3.3 V) and
-  everything else on the bus: the slices, the EZO modules and the BME280. Its 5 V
-  side is powered from the Pi's 5 V pin, so the e-stop does not cut it.
+  everything else on the bus: the slices, the EZO modules and the BME280. The
+  shifter's 5 V supply is the Pi's 5 V pin, which the e-stop does not cut. The
+  e-stop does cut the slices, and in a test on 2026-11-09 every read on the bus
+  failed until they had power again, the BME280's included.
 - **bread0**: CRUMBS controller — bread provider on I²C bus
 - **ezo0**: EZO shield in I²C mode — ezo provider on the same bus
 - **adafruit0**: a BME280 breakout on the same bus — anolis-provider-adafruit
