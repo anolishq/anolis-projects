@@ -14,15 +14,16 @@
 - **Bus**: Raspberry Pi `/dev/i2c-1`, at 50 kHz with the core clock pinned. Run
   `host/prep-raspberrypi-os.sh` once on a new Pi (and reboot if it says so) before
   launching anything; `--check` reports without changing.
-- **Level shifter**: a BSS138-type MOSFET board sits between the Pi (3.3 V) and
-  everything else on the bus: the slices, the EZO modules and the BME280. The
-  shifter's 5 V supply is the Pi's 5 V pin, which the hardware e-stop does
-  not cut. It does cut the slices' power: in a 10 s test on 2026-11-09, reads of
-  the slices and the BME280 failed, and all four devices recovered afterwards.
+- **No level shifter**: the slices, the EZO modules and the BME280 connect
+  straight to the Pi's I²C pins. The hardware e-stop cuts the slices' power but
+  not the BME280's, which is on the Pi's 5 V. In a 10 s test at 20:05 on
+  2026-11-09, reads of the slices and of the BME280 failed, and all four devices
+  recovered afterwards.
 - **bread0**: CRUMBS controller — bread provider on I²C bus
 - **ezo0**: EZO shield in I²C mode — ezo provider on the same bus
-- **adafruit0**: a BME280 breakout on the same bus — anolis-provider-adafruit
-  (0.2.0 or later; 0.1.0 does not load the BME280 on a Raspberry Pi)
+- **adafruit0**: a BME280 breakout (GY-BMEP, pins VIN, GND, SCL and SDA) on the
+  same bus — anolis-provider-adafruit (0.2.0 or later; 0.1.0 does not load the
+  BME280 on a Raspberry Pi)
 
 ## Repository layout (sibling checkout)
 
