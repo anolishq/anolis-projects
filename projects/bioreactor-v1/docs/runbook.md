@@ -14,7 +14,7 @@
 - **Bus**: Raspberry Pi `/dev/i2c-1`, at 50 kHz with the core clock pinned. Run
   `host/prep-raspberrypi-os.sh` once on a new Pi (and reboot if it says so) before
   launching anything; `--check` reports without changing.
-- **No level shifter**: the slices, the EZO modules and the BME280 connect
+- **No level shifter**: the slices, the EZO carriers and the BME280 connect
   straight to the Pi's I²C pins. The hardware e-stop cuts the slices' power but
   not the BME280's, which is on the Pi's 5 V. In a 10 s test at 20:05 on
   2026-11-09, reads of the slices and of the BME280 failed, and all four devices
