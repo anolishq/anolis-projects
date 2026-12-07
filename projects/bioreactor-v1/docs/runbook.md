@@ -22,7 +22,8 @@
 - **bread0**: CRUMBS controller — bread provider on I²C bus
 - **ezo0**: EZO shield in I²C mode — ezo provider on the same bus
 - **adafruit0**: a BME280 breakout (GY-BMEP, pins VIN, GND, SCL and SDA) on the
-  same bus — anolis-provider-adafruit (0.2.0 or later; 0.1.0 does not load the BME280 on a Raspberry Pi)
+  same bus — anolis-provider-adafruit (0.2.0 or later; 0.1.0 does not load the
+  BME280 on a Raspberry Pi)
 
 ## Repository layout (sibling checkout)
 
