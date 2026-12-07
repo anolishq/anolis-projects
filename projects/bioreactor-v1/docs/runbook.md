@@ -19,6 +19,11 @@
   not the BME280's, which is on the Pi's 5 V. In a 10 s test at 20:05 on
   2026-11-09, reads of the slices and of the BME280 failed, and all four devices
   recovered afterwards.
+- **Bus voltage**: SDA and SCL read 3.8–3.9 V to ground at the Pi's pins (pins 3
+  and 5), measured with a multimeter on 2026-12-07 while the runtime was polling.
+  That is above the Pi's 3.3 V supply, so something on the bus pulls up to a
+  higher voltage; which device has not been found yet. The Pi's GPIO pins are
+  3.3 V pins and not 5 V tolerant.
 - **bread0**: CRUMBS controller — bread provider on I²C bus
 - **ezo0**: each EZO circuit on an Atlas Scientific electrically isolated EZO
   carrier, in I²C mode — ezo provider on the same bus
