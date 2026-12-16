@@ -1,0 +1,47 @@
+provider:
+  name: bread0
+
+hardware:
+  # Bus 1 is the i2c-gpio software controller on GPIO 2/3 (host/prep-raspberrypi-os.sh):
+  # the slices sit behind a level shifter, where the Pi 4's hardware controller
+  # corrupted replies (feastorg/CRUMBS#161).
+  bus_path: /dev/i2c-1
+  # Timing and retries as bioreactor-v1, whose values were set on gen1 slices
+  # behind the hardware controller. Kept until a check run on i2c-gpio shows
+  # they can be relaxed.
+  query_delay_us: 15000
+  timeout_ms: 150
+  retry_count: 3
+  # i2c_gpio_delay_us=10 is about 50 kHz, as set, not measured. bread's
+  # --check-host reads the bus clock from the device tree's clock-frequency,
+  # which i2c-gpio does not set, so this check reports unknown on this host.
+  max_bus_hz: 50000
+
+# TBD: the three addresses are not chosen yet. They are left as text so that
+# the provider refuses this config until they are filled in.
+discovery:
+  mode: manual
+  addresses: [TBD, TBD, TBD]
+
+devices:
+  # Two gen2 RLHTs, one per vessel, each built from Slice_RLHT env gen2_nano.
+  # Relay 1 drives the vessel's heater pad; relay 2 is not connected.
+  - id: rlht0
+    type: rlht
+    label: Vessel A temperature
+    address: TBD
+    # As bioreactor-v1: four poll intervals (polling.interval_ms 2500).
+    command_watchdog_ms: 10000
+  - id: rlht1
+    type: rlht
+    label: Vessel B temperature
+    address: TBD
+    command_watchdog_ms: 10000
+  # One gen2 DCMT: motor 1 stirs vessel A, motor 2 stirs vessel B, both open
+  # loop with no encoders (Slice_DCMT env gen2_nano_noenc).
+  - id: dcmt0
+    type: dcmt
+    label: Stirrers (m1 vessel A, m2 vessel B)
+    address: TBD
+    command_watchdog_ms: 5000
+    encoders: false

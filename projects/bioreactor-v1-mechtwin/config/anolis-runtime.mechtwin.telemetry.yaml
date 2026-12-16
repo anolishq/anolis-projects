@@ -1,0 +1,100 @@
+runtime:
+  name: mechtwin-telemetry
+  # Beside the config's directory: <prefix>/anolis-data once installed. A run
+  # from a checkout uses <project>/anolis-data (anolishq/anolis#643).
+  data_dir: ../anolis-data
+  shutdown_timeout_ms: 3000
+  startup_timeout_ms: 30000
+
+http:
+  enabled: true
+  bind: 127.0.0.1
+  port: 8080
+  cors_allowed_origins:
+    - http://localhost:3000
+    - http://127.0.0.1:3000
+  cors_allow_credentials: false
+
+providers:
+  - id: bread0
+    command: ../anolis-provider-bread/build/dev-release/anolis-provider-bread
+    args: ["--config", "../anolis-projects/projects/bioreactor-v1-mechtwin/config/provider-bread.mechtwin.yaml"]
+    timeout_ms: 5000
+    hello_timeout_ms: 2000
+    ready_timeout_ms: 10000
+    restart_policy:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: [200, 500, 1000]
+      timeout_ms: 30000
+
+polling:
+  interval_ms: 2500
+
+telemetry:
+  enabled: true
+  # Token via INFLUXDB_TOKEN env (/etc/anolis/runtime.env), not this file.
+  influxdb:
+    url: http://localhost:8086
+    org: anolis
+    bucket: anolis
+    batch_size: 100
+    flush_interval_ms: 1000
+
+automation:
+  enabled: false
+
+# Software safe state for POST /v0/estop: the same calls as bioreactor-v1, for
+# this machine's three devices (bioreactor-v1's manual config explains each).
+# It is a software stop, not an emergency stop (anolis docs/safety.md).
+safety:
+  safe_state:
+    hooks:
+      # Both stirrers: open loop at PWM 0, then braked so they are held.
+      - device_handle: bread0/dcmt0
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/dcmt0
+        function_name: set_open_loop
+        args:
+          motor1_pwm: 0
+          motor2_pwm: 0
+      - device_handle: bread0/dcmt0
+        function_name: set_brake
+        args:
+          motor1_brake: true
+          motor2_brake: true
+      # Each heater: setpoints 0, open loop, duty 0; each call safe if another
+      # is lost. Both channels, though relay 2 is not connected.
+      - device_handle: bread0/rlht0
+        function_name: set_setpoints
+        args:
+          setpoint1_c: 0.0
+          setpoint2_c: 0.0
+      - device_handle: bread0/rlht0
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/rlht0
+        function_name: set_open_duty_pct
+        args:
+          duty1_pct: 0
+          duty2_pct: 0
+      - device_handle: bread0/rlht1
+        function_name: set_setpoints
+        args:
+          setpoint1_c: 0.0
+          setpoint2_c: 0.0
+      - device_handle: bread0/rlht1
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/rlht1
+        function_name: set_open_duty_pct
+        args:
+          duty1_pct: 0
+          duty2_pct: 0
+
+logging:
+  level: info

@@ -1,0 +1,55 @@
+schema_version: 1
+machine_id: bioreactor-v1-mechtwin
+display_name: Bioreactor v1 mechanical twin
+
+# Two vessels side by side, each with bioreactor-v1's stirring and heating and
+# a passive exhaust conditioner on cold tap water, and none of its sensors
+# (no pH, DO, room air or turbidity). For testing stirring, heating and the
+# exhaust conditioner (README.md).
+runtime_profiles:
+  manual: config/anolis-runtime.mechtwin.manual.yaml
+  telemetry: config/anolis-runtime.mechtwin.telemetry.yaml
+
+providers:
+  bread0:
+    config: config/provider-bread.mechtwin.yaml
+    notes: "CRUMBS bus devices behind a level shifter: rlht0 (vessel A), rlht1 (vessel B), dcmt0 (both stirrers); gen2 Nano boards; addresses TBD"
+
+# Required by the machine-profile schema; nothing acts on it. The versions
+# install.sh installs are the release pins under components below.
+compatibility:
+  runtime:
+    config_contract: "01-runtime-config"
+    http_contract: "02-runtime-http"
+  providers:
+    bread0:
+      strategy: pinned-ref
+      version: "see components"
+
+operator:
+  readings:
+    # As bioreactor-v1: TC1 in the liquid, TC2 on the heater pad surface.
+    - { signal: bread0/rlht0/t1_c, label: Vessel A temperature, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht0/t2_c, label: Vessel A heater surface, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht1/t1_c, label: Vessel B temperature, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht1/t2_c, label: Vessel B heater surface, unit: "°C", decimals: 1 }
+  trip_recovery:
+    # A DCMT's trip engages both brakes; in MANUAL nothing turns until they
+    # are released.
+    - device: bread0/dcmt0
+      after_clear:
+        - label: Release both brakes
+          function: set_brake
+          args: { motor1_brake: false, motor2_brake: false }
+          confirm: true
+
+# Pinned artifact versions for bundle CI.
+# Renovate auto-bumps these when upstream repos publish new releases.
+components:
+  runtime:
+    repo: anolishq/anolis
+    version: "0.18.0"
+  providers:
+    bread:
+      repo: anolishq/anolis-provider-bread
+      version: "0.17.0"
