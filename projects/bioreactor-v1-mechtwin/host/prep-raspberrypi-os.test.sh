@@ -226,7 +226,7 @@ if [[ "$(rc usage)" == 64 ]]; then pass "an unknown argument exits 64"; else fai
 # 10. Another overlay's line is left alone, and an i2c-gpio line with other
 #     parameters is rewritten in place, once.
 new_host overlays "${PI4}"
-printf '%s\n' 'dtoverlay=vc4-kms-v3d' 'dtoverlay=i2c-gpio,bus=1,i2c_gpio_delay_us=5  # old' 'dtparam=audio=on' >"$(cfg overlays)"
+printf '%s\n' 'dtoverlay=vc4-kms-v3d' 'dtoverlay=i2c-gpio,bus=1,i2c_gpio_delay_us=5  # old' 'dtoverlay=some-sensor,bus=1' 'dtparam=audio=on' >"$(cfg overlays)"
 prep overlays --check
 if grep -qE '^ +missing +.*i2c_gpio_delay_us=10 \(was bus=1,i2c_gpio_delay_us=5\)$' "${tmp}/overlays/out.log"; then
   pass "--check reads the i2c-gpio line's parameters and reports what it was"
@@ -235,8 +235,8 @@ else
 fi
 prep overlays
 if [[ "$(sed -n 1p "$(cfg overlays)")" == dtoverlay=vc4-kms-v3d && "$(sed -n 2p "$(cfg overlays)")" == "${OVERLAY}  # old" \
-  && "$(grep -c 'i2c-gpio' "$(cfg overlays)")" == 1 ]]; then
-  pass "the other overlay stays; the i2c-gpio line is rewritten in place, keeping its comment"
+  && "$(sed -n 3p "$(cfg overlays)")" == dtoverlay=some-sensor,bus=1 && "$(grep -c 'i2c-gpio' "$(cfg overlays)")" == 1 ]]; then
+  pass "other overlays stay, one on bus 1 too; the i2c-gpio line is rewritten in place, keeping its comment"
 else
   fail "overlays after apply: $(cat "$(cfg overlays)")"
 fi
