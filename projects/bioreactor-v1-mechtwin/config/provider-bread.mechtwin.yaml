@@ -17,12 +17,12 @@ hardware:
   # which i2c-gpio does not set, so this check reports unknown on this host.
   max_bus_hz: 50000
 
-# TBD: the three addresses are not chosen yet. They are left as text so that
-# the provider refuses this config until they are filled in. Built without
-# -DI2C_ADR, both RLHTs answer at 0x13 and the DCMT at 0x15 (README.md).
+# Built without -DI2C_ADR, every RLHT answers at 0x13 and the DCMT at 0x15
+# (README.md): rlht1 is built with -DI2C_ADR=20. All three answered on
+# the rig's bus on 2026-12-17.
 discovery:
   mode: manual
-  addresses: [TBD, TBD, TBD]
+  addresses: [0x13, 0x14, 0x15]
 
 devices:
   # Two gen2 RLHTs, one per vessel, each built from Slice_RLHT env gen2_nano.
@@ -30,19 +30,19 @@ devices:
   - id: rlht0
     type: rlht
     label: Vessel A temperature
-    address: TBD
+    address: 0x13
     # As bioreactor-v1: four poll intervals (polling.interval_ms 2500).
     command_watchdog_ms: 10000
   - id: rlht1
     type: rlht
     label: Vessel B temperature
-    address: TBD
+    address: 0x14
     command_watchdog_ms: 10000
   # One gen2 DCMT: motor 1 stirs vessel A, motor 2 stirs vessel B, both open
   # loop with no encoders (Slice_DCMT env gen2_nano_noenc).
   - id: dcmt0
     type: dcmt
     label: Stirrers (m1 vessel A, m2 vessel B)
-    address: TBD
+    address: 0x15
     command_watchdog_ms: 5000
     encoders: false

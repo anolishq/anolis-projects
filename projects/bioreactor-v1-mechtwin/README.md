@@ -5,16 +5,13 @@ stirring, heating and the exhaust conditioner. It has none of v1's sensors: no p
 room air or turbidity. The exhaust conditioner is passive, cooled by a cold tap-water line, and
 nothing here drives it.
 
-**Not deployable yet:** the I2C addresses are `TBD` in
-`config/provider-bread.mechtwin.yaml`, and the provider refuses the config until they are filled in.
-
 ## Hardware topology
 
 | Provider | Device | Role |
 |---|---|---|
-| bread0 (CRUMBS) | rlht0 (TBD) | Vessel A: TC1 in the liquid, TC2 on the heater pad, relay 1 the pad |
-| bread0 (CRUMBS) | rlht1 (TBD) | Vessel B: as vessel A |
-| bread0 (CRUMBS) | dcmt0 (TBD) | Stirrers: m1 vessel A, m2 vessel B, both open loop, no encoders |
+| bread0 (CRUMBS) | rlht0 (0x13) | Vessel A: TC1 in the liquid, TC2 on the heater pad, relay 1 the pad |
+| bread0 (CRUMBS) | rlht1 (0x14) | Vessel B: as vessel A |
+| bread0 (CRUMBS) | dcmt0 (0x15) | Stirrers: m1 vessel A, m2 vessel B, both open loop, no encoders |
 
 The Slice boards are gen2, on Arduino Nano (ATmega328P). The RLHTs are built from Slice_RLHT env
 `gen2_nano`; relay 2 on each is not connected. The DCMT is built from Slice_DCMT env
