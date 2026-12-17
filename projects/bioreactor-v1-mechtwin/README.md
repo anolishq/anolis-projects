@@ -67,5 +67,6 @@ sudo tools/install.sh --project /path/to/anolis-projects/projects/bioreactor-v1-
 The last command runs in an anolis checkout and installs the manual variant. For the telemetry
 variant, add `--variant telemetry --with-observability`, which also installs InfluxDB and Grafana;
 `--with-observability` alone leaves the runtime on manual, which sends InfluxDB nothing. On a
-machine already installed, the variant changes only with `--replace-config` (anolis
+machine already installed, an upgrade keeps its `runtime.yaml` and ignores `--variant`: re-run with
+`--replace-config`, or edit `/opt/anolis/config/runtime.yaml` in place (anolis
 `docs/deploy/install-sh.md`, "Choosing a runtime variant").

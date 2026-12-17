@@ -129,13 +129,14 @@ CONFIG_AWK=$(cat <<'AWK'
             comma = index(rest, ",")
             name = trim(comma ? substr(rest, 1, comma - 1) : rest)
             if (name != ov) { if (mode == "set") print; next }
-            v = comma ? substr(rest, comma + 1) : ""
-            # Another instance of the overlay, on a bus other than 1, is not
-            # this one: leave it alone.
-            n = split(v, items, ","); other = 0
-            for (i = 1; i <= n; i++) if (index(trim(items[i]), "bus=") == 1 && trim(items[i]) != "bus=1") other = 1
-            if (other) { if (mode == "set") print; next }
-            ind = indented; found = 1
+            params = comma ? substr(rest, comma + 1) : ""
+            # Only the instance on bus 1 is this one. Another, including one
+            # with no bus= (the kernel then numbers it, probably 3), is left
+            # alone, and is not read as this one's value.
+            n = split(params, items, ","); bus1 = 0
+            for (i = 1; i <= n; i++) { item = items[i]; gsub(/[[:space:]]/, "", item); if (item == "bus=1") bus1 = 1 }
+            if (!bus1) { if (mode == "set") print; next }
+            v = params; ind = indented; found = 1
             if (mode == "set") { print prop "=" ov "," value comment; done = 1 }
             next
         }
@@ -158,7 +159,8 @@ CONFIG_AWK=$(cat <<'AWK'
         next
     }
     END {
-        if (mode == "get") { if (found && v != "") print (ind ? v " (indented)" : v) }
+        # A dtparam named with no value is set to its default, true: read it as on.
+        if (mode == "get") { if (found && v == "" && param != "") v = "on"; if (found && v != "") print (ind ? v " (indented)" : v) }
         else if (!done) {
             if (started && last != "[all]") print "[all]"
             print (ov != "" ? key "," value : key "=" value)
@@ -235,7 +237,7 @@ done
 # set on would bring the hardware controller back onto GPIO 2/3 beside i2c-gpio.
 for key in dtparam=i2c dtparam=i2c1; do
     have=$(config_value "${cfg}" "${key}")
-    [[ -z "${have}" || "${have}" == off ]] && continue
+    case "${have}" in ""|off|false|no|0) continue ;; esac
     todo "${cfg}: ${key}=off (was ${have}; an alias of i2c_arm)"
     if [[ ${CHECK} -eq 0 ]]; then
         config_set "${cfg}" "${key}" off
