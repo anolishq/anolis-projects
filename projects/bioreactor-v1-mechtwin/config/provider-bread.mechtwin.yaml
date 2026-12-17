@@ -18,7 +18,8 @@ hardware:
   max_bus_hz: 50000
 
 # TBD: the three addresses are not chosen yet. They are left as text so that
-# the provider refuses this config until they are filled in.
+# the provider refuses this config until they are filled in. Built without
+# -DI2C_ADR, both RLHTs answer at 0x13 and the DCMT at 0x15 (README.md).
 discovery:
   mode: manual
   addresses: [TBD, TBD, TBD]

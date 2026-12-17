@@ -129,7 +129,13 @@ CONFIG_AWK=$(cat <<'AWK'
             comma = index(rest, ",")
             name = trim(comma ? substr(rest, 1, comma - 1) : rest)
             if (name != ov) { if (mode == "set") print; next }
-            v = comma ? substr(rest, comma + 1) : ""; ind = indented; found = 1
+            v = comma ? substr(rest, comma + 1) : ""
+            # Another instance of the overlay, on a bus other than 1, is not
+            # this one: leave it alone.
+            n = split(v, items, ","); other = 0
+            for (i = 1; i <= n; i++) if (index(trim(items[i]), "bus=") == 1 && trim(items[i]) != "bus=1") other = 1
+            if (other) { if (mode == "set") print; next }
+            ind = indented; found = 1
             if (mode == "set") { print prop "=" ov "," value comment; done = 1 }
             next
         }
@@ -211,14 +217,28 @@ if [[ -z "${cfg}" ]]; then
 fi
 for i in "${!CONFIG_KEYS[@]}"; do
     key="${CONFIG_KEYS[$i]}" want="${CONFIG_VALUES[$i]}"
+    # The line as config.txt writes it: an overlay takes its parameters after a comma.
+    if [[ "${key}" == dtoverlay=* ]]; then line="${key},${want}"; else line="${key}=${want}"; fi
     have=$(config_value "${cfg}" "${key}")
     if [[ "${have}" == "${want}" ]]; then
-        ok "${cfg}: ${key}=${want}"
+        ok "${cfg}: ${line}"
         continue
     fi
-    todo "${cfg}: ${key}=${want}${have:+ (was ${have})}"
+    todo "${cfg}: ${line}${have:+ (was ${have})}"
     if [[ ${CHECK} -eq 0 ]]; then
         config_set "${cfg}" "${key}" "${want}"
+        CHANGED=1
+        REBOOT=1
+    fi
+done
+# i2c and i2c1 are aliases of i2c_arm in the Pi's base device tree: either one
+# set on would bring the hardware controller back onto GPIO 2/3 beside i2c-gpio.
+for key in dtparam=i2c dtparam=i2c1; do
+    have=$(config_value "${cfg}" "${key}")
+    [[ -z "${have}" || "${have}" == off ]] && continue
+    todo "${cfg}: ${key}=off (was ${have}; an alias of i2c_arm)"
+    if [[ ${CHECK} -eq 0 ]]; then
+        config_set "${cfg}" "${key}" off
         CHANGED=1
         REBOOT=1
     fi

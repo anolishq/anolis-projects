@@ -20,6 +20,21 @@ The Slice boards are gen2, on Arduino Nano (ATmega328P). The RLHTs are built fro
 `gen2_nano`; relay 2 on each is not connected. The DCMT is built from Slice_DCMT env
 `gen2_nano_noenc`. The board generation is a build flag and cannot be read over the bus.
 
+Each board needs its own address, set at build time with `-DI2C_ADR=<addr>`. Built without it,
+every RLHT answers at 0x13 (19) and the DCMT at 0x15 (21), so the two RLHTs collide: build at
+least one of them with the flag, and write the addresses into
+`config/provider-bread.mechtwin.yaml`.
+
+## Heaters in MANUAL
+
+A gen2 RLHT boots with channel 1's loop on TC1, which here is in the liquid, not on the pad. In
+closed loop with that default, relay 1 heats the pad until the liquid reaches the setpoint, with
+nothing holding the pad. Before closed loop, on each of rlht0 and rlht1, make the five calls in
+bioreactor-v1's [runbook](../bioreactor-v1/docs/runbook.md#heater-rlht0), "Heater (rlht0)",
+including `set_tc_select` with `channel1_thermocouple` 2 so that channel 1 follows the pad, and
+keep `setpoint2_c` at 0. The slice keeps them in RAM only: send them again after any power loss to
+the slices.
+
 ## The I2C bus
 
 The slices are on a Loaf backplane behind a BSS138 level shifter. On that bus the Pi 4's hardware
@@ -49,5 +64,8 @@ sudo projects/bioreactor-v1-mechtwin/host/prep-raspberrypi-os.sh           # the
 sudo tools/install.sh --project /path/to/anolis-projects/projects/bioreactor-v1-mechtwin
 ```
 
-The last command runs in an anolis checkout. Add `--with-observability` for the telemetry
-variant's InfluxDB and Grafana.
+The last command runs in an anolis checkout and installs the manual variant. For the telemetry
+variant, add `--variant telemetry --with-observability`, which also installs InfluxDB and Grafana;
+`--with-observability` alone leaves the runtime on manual, which sends InfluxDB nothing. On a
+machine already installed, the variant changes only with `--replace-config` (anolis
+`docs/deploy/install-sh.md`, "Choosing a runtime variant").

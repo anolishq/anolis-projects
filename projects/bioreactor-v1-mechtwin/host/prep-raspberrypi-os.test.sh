@@ -242,5 +242,41 @@ else
 fi
 prep overlays --check
 if [[ "$(rc overlays)" == 0 ]]; then pass "--check exits 0 once the overlay is set"; else fail "--check after apply: $(cat "${tmp}/overlays/out.log")"; fi
+if grep -qF "ok      $(cfg overlays): ${OVERLAY}" "${tmp}/overlays/out.log"; then
+  pass "the status line prints the overlay as config.txt writes it"
+else
+  fail "the overlay's status line: $(grep i2c-gpio "${tmp}/overlays/out.log")"
+fi
+
+# 11. i2c and i2c1 are aliases of i2c_arm: one set on fails --check, and apply
+#     sets it off; one already off, or unset, is left alone.
+new_host alias "${PI4}"
+printf '%s\n' 'dtparam=i2c_arm=off' "${OVERLAY}" 'core_freq_min=500' 'dtparam=i2c1=on' 'dtparam=i2c=off' >"$(cfg alias)"
+prep alias --check
+if [[ "$(rc alias)" == 1 ]] && grep -qE 'missing .*dtparam=i2c1=off \(was on' "${tmp}/alias/out.log"; then
+  pass "--check fails on dtparam=i2c1=on"
+else
+  fail "--check with dtparam=i2c1=on exited $(rc alias): $(cat "${tmp}/alias/out.log")"
+fi
+prep alias
+if [[ "$(count "$(cfg alias)" dtparam=i2c1=off)" == 1 && "$(count "$(cfg alias)" dtparam=i2c=off)" == 1 ]] \
+  && ! grep -q 'i2c1=on' "$(cfg alias)"; then
+  pass "apply sets i2c1 off in place and leaves i2c=off as it was"
+else
+  fail "aliases after apply: $(cat "$(cfg alias)")"
+fi
+prep alias --check
+if [[ "$(rc alias)" == 0 ]]; then pass "--check exits 0 once the alias is off"; else fail "--check after apply: $(cat "${tmp}/alias/out.log")"; fi
+
+# 12. An i2c-gpio instance on another bus is left alone, and bus 1's is added.
+new_host otherbus "${PI4}"
+other='dtoverlay=i2c-gpio,bus=4,i2c_gpio_sda=23,i2c_gpio_scl=24'
+printf '%s\n' "${other}" 'dtparam=audio=on' >"$(cfg otherbus)"
+prep otherbus
+if [[ "$(count "$(cfg otherbus)" "${other}")" == 1 && "$(count "$(cfg otherbus)" "${OVERLAY}")" == 1 ]]; then
+  pass "the bus 4 instance stays; the bus 1 instance is added beside it"
+else
+  fail "another bus's instance after apply: $(cat "$(cfg otherbus)")"
+fi
 
 exit "${FAILED}"
