@@ -26,7 +26,7 @@ discovery:
 
 devices:
   # Two gen2 RLHTs, one per vessel, each built from Slice_RLHT env gen2_nano.
-  # Relay 1 drives the vessel's heater pad; relay 2 is not connected.
+  # Relay 2 drives the vessel's heater pad; relay 1 drives no heater.
   - id: rlht0
     type: rlht
     label: Vessel A temperature

@@ -66,7 +66,7 @@ safety:
           motor1_brake: true
           motor2_brake: true
       # Each heater: setpoints 0, open loop, duty 0; each call safe if another
-      # is lost. Both channels, though relay 2 is not connected.
+      # is lost. Both channels: the pad is on relay 2, relay 1 drives nothing.
       - device_handle: bread0/rlht0
         function_name: set_setpoints
         args:
