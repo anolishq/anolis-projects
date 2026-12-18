@@ -52,8 +52,29 @@ been run on it yet.
 |---|---|---|---|
 | manual | ✗ | ✗ | `config/anolis-runtime.mechtwin.manual.yaml` |
 | telemetry | ✓ | ✗ | `config/anolis-runtime.mechtwin.telemetry.yaml` |
+| automation | ✓ | ✓ | `config/anolis-runtime.mechtwin.automation.yaml` |
 
-The automation variant comes next, once its setpoints and limits are decided.
+## Behavior tree
+
+`behaviors/mechtwin_stir_heat.xml`, in the automation variant, holds each vessel from its own
+parameters (`stir_a_*`, `heater_a_enable`, `pad_a_setpoint_c`, and the same for B):
+
+- **Stirrers:** dcmt0 motor 1 (vessel A) and motor 2 (vessel B) open loop at their PWM while
+  enabled. The first write in each AUTO run releases both brakes.
+- **Heaters:** rlht0 (vessel A) and rlht1 (vessel B) closed loop on channel 2, TC2, at the pad
+  setpoint, with the gains in `heater_pad_kp_pct_x100` and `heater_pad_ki_pct_x100`. A heater runs
+  only while its vessel is stirred: its enable on, its stirrer on, and that motor read with its
+  brake released. When that stops holding, the heater gets the safe state's three off calls within
+  a tick.
+- **Resends:** each device's commands go out on change and every `command_keepalive_s`, and a
+  failed send is retried.
+
+Leaving AUTO for MANUAL stops the stirrers and, unlike bioreactor-v1, turns the heaters off too.
+Entering FAULT also brakes the stirrers.
+
+A slice that resets keeps none of its settings. The runtime then refuses automation calls to it
+until AUTO is entered again, and each entry to AUTO sends everything afresh, so after a board reset
+the run needs an operator to leave AUTO and re-enter it.
 
 ## Install on the Pi
 
@@ -72,3 +93,13 @@ variant, add `--variant telemetry --with-observability`, which also installs Inf
 machine already installed, an upgrade keeps its `runtime.yaml` and ignores `--variant`: re-run with
 `--replace-config`, or edit `/opt/anolis/config/runtime.yaml` in place (anolis
 `docs/deploy/install-sh.md`, "Choosing a runtime variant").
+
+`install.sh` installs only an inert variant, so the automation variant is switched to by hand, as in
+bioreactor-v1's [quickstart](../bioreactor-v1/docs/quickstart-on-pi.md), section 3. The installed
+copy already has its paths rewritten:
+
+```bash
+sudo cp /opt/anolis/projects/bioreactor-v1-mechtwin/config/anolis-runtime.mechtwin.automation.yaml \
+        /opt/anolis/config/runtime.yaml
+sudo systemctl restart anolis-runtime
+```
