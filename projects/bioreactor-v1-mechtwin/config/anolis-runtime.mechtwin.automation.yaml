@@ -105,11 +105,14 @@ automation:
       default: 50
       min: 0
       max: 65535
+    # 1 to 60 s: a DCMT that resets keeps its stirrers stopped until the
+    # next keepalive, and a latched device reaches FAULT at it; 0 (no
+    # keepalive) would leave both waiting for a parameter change.
     - name: command_keepalive_s
       type: int64
       default: 30
-      min: 0
-      max: 3600
+      min: 1
+      max: 60
     # Capped at 5 s: a stop and its heater-off wait up to this long.
     - name: command_min_spacing_ms
       type: int64
@@ -120,9 +123,10 @@ automation:
     before_transition:
       - from: AUTO
         to: MANUAL
-        # Turns the heaters off and, unlike bioreactor-v1, stops the stirrers
-        # too: the tree heats a vessel only while it is stirred, and MANUAL
-        # would otherwise leave a pad heating unstirred. Heaters first: a
+        # Turns the heaters off, unlike bioreactor-v1, which keeps its heater
+        # on into MANUAL, then stops the stirrers: the tree heats a vessel
+        # only while it is stirred, and MANUAL would otherwise leave a pad
+        # heating unstirred. Heaters first: a
         # failed call vetoes the transition, and a veto after the stirrers
         # stopped would leave AUTO heating vessels the tree thinks are
         # stirred.

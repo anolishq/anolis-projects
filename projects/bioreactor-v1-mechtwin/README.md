@@ -27,7 +27,7 @@ least one of them with the flag, and write the addresses into
 The pad is on relay 2, so channel 2 is the heater. A gen2 RLHT boots with each channel's loop on
 its own thermocouple, so channel 2 follows TC2, the pad, with no `set_tc_select`. On vessel A on
 2026-12-17, relay 2 at 85 % open loop took TC2 from 23.5 to 29.8 °C in 180 s, and TC1 from 23.8 to
-25.0 °C; relay 1 at 85 % for 180 s left TC2 between 23.0 and 24.3 °C, where it read unheated.
+25.0 °C; relay 1 at 85 % for 180 s left TC2 between 23.0 and 24.3 °C.
 
 Before closed loop, on each of rlht0 and rlht1, make the calls in bioreactor-v1's
 [runbook](../bioreactor-v1/docs/runbook.md#heater-rlht0), "Heater (rlht0)", for channel 2 instead
@@ -64,21 +64,24 @@ parameters (`stir_a_*`, `heater_a_enable`, `pad_a_setpoint_c`, and the same for 
 - **Heaters:** rlht0 (vessel A) and rlht1 (vessel B) closed loop on channel 2, TC2, at the pad
   setpoint, with the gains in `heater_pad_kp_pct_x100` and `heater_pad_ki_pct_x100`. A heater runs
   only while its vessel is stirred: its enable on, its stirrer on, and that motor read with its
-  brake released. When that stops holding, the heater gets the safe state's three off calls on the
-  tree's next tick. A brake is read at each poll, every 2.5 s, so a brake the firmware engages is
+  brake released. When that stops holding, the heater gets the safe state's three off calls at the
+  next emit, at most `command_min_spacing_ms` after the last one. A brake is read at each poll, every 2.5 s, so a brake the firmware engages is
   seen up to a poll later.
 - **Resends:** each device's commands go out on change and every `command_keepalive_s`, and a
   failed send is retried.
 
-Leaving AUTO for MANUAL, or MANUAL for IDLE, turns the heaters off and, unlike bioreactor-v1,
-stops the stirrers too, heaters first. Entering FAULT also brakes the stirrers.
+Leaving AUTO for MANUAL, or MANUAL for IDLE, turns the heaters off and then stops the stirrers.
+Unlike bioreactor-v1, which keeps its heater on into MANUAL, the heaters go off on leaving AUTO
+too. Entering FAULT also brakes the stirrers. A hook call that fails vetoes the change and leaves
+the run in AUTO, with whatever the hook had already turned off back on at the next keepalive; FAULT
+or the software stop then leaves AUTO.
 
 **A read that fails stops both vessels.** A device whose poll fails every retry is latched: the
 runtime refuses automation calls to it, and after `max_consecutive_call_failures` (3) refused calls
-the run enters FAULT, which stops both vessels. On a mock bus, an outage of under a second did
-this. When the device answers again the runtime re-runs its safe state, and the run resumes only
-when an operator goes FAULT → MANUAL → AUTO (anolis `docs/safety.md`). The heartbeat reports a run
-that is not in AUTO.
+the run enters FAULT, which stops both vessels. Three calls that fail on the bus do the same. On a
+mock bus, an outage of about a second did this within one keepalive. When the device answers again
+the runtime re-runs its safe state, and the run resumes only when an operator goes FAULT → MANUAL →
+AUTO (anolis `docs/safety.md`).
 
 A DCMT that resets between polls is not latched: it boots at PWM 0 with its brakes released, so
 the heaters stay on with the stirrers stopped until the next keepalive sends the PWM again, up to
@@ -114,4 +117,6 @@ sudo cp /opt/anolis/projects/bioreactor-v1-mechtwin/config/anolis-runtime.mechtw
 sudo systemctl restart anolis-runtime
 ```
 
-Then confirm that `GET /v0/telemetry/status` reports the sink healthy before starting a run.
+Before starting a run, check `GET /v0/telemetry/status`: `running` true, `total_failed` 0, and
+`total_written` rising between reads. `connected` alone is not enough: it is also true when
+InfluxDB refuses the writes.

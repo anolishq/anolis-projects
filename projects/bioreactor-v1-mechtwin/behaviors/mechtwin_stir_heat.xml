@@ -42,7 +42,7 @@
       </RunOnce>
 
       <!--
-        dcmt0: a stirrer runs while its enable is on and its PWM is not 0.
+        dcmt0: a stirrer runs while its enable is on (its PWM is floored above 0).
         Both motors are one set_open_loop call, so one emit key holds both.
       -->
       <Script code="stir_a_on := stir_a_enable == true &amp;&amp; stir_a_pwm != 0; stir_b_on := stir_b_enable == true &amp;&amp; stir_b_pwm != 0; stir_a_cmd := stir_a_on == true ? stir_a_pwm : 0; stir_b_cmd := stir_b_on == true ? stir_b_pwm : 0"/>
@@ -71,7 +71,7 @@
         stirrer on, and that motor read with its brake released, quality OK.
         Unstirred, the pad heats one layer of liquid. A watchdog trip or an
         e-stop hold engages the brake, so the reading turns the heater off
-        within a tick. With no encoders there is no speed to read, so this
+        at the next poll and emit. With no encoders there is no speed to read, so this
         trusts the commanded PWM, as the stirrer is open loop.
       -->
       <Fallback name="heater_a_while_stirring">
