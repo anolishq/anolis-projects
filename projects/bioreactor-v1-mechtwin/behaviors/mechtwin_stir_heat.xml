@@ -1,0 +1,190 @@
+<?xml version="1.0"?>
+<root BTCPP_format="4">
+  <!--
+    bioreactor-v1-mechtwin (anolis-provider-bread 0.17.0): two vessels, each
+    stirred and heated, with nothing else driven.
+    - dcmt0 motor 1 stirs vessel A, motor 2 vessel B, both open loop at
+      stir_a_pwm and stir_b_pwm while enabled (no encoders, so no speed
+      loop).
+    - rlht0 heats vessel A's pad, rlht1 vessel B's, each on relay 2 in a loop
+      closed on the pad thermocouple (TC2) at pad_a_setpoint_c and
+      pad_b_setpoint_c, and only while that vessel's stirrer runs.
+    Each device's commands are sent on change or keepalive, and a send that
+    fails is sent again (`sent`, anolis 0.18.0). The structure follows
+    bioreactor-v1's tree, whose comments give the reasons at more length.
+  -->
+  <BehaviorTree ID="MechtwinStirHeat">
+    <ReactiveSequence name="mechtwin_control_loop">
+      <!-- Runtime-tunable parameters -->
+      <GetParameterBool param="stir_a_enable" value="{stir_a_enable}"/>
+      <GetParameter param="stir_a_pwm" value="{stir_a_pwm}"/>
+      <GetParameterBool param="stir_b_enable" value="{stir_b_enable}"/>
+      <GetParameter param="stir_b_pwm" value="{stir_b_pwm}"/>
+      <GetParameterBool param="heater_a_enable" value="{heater_a_enable}"/>
+      <GetParameter param="pad_a_setpoint_c" value="{pad_a_setpoint_c}"/>
+      <GetParameterBool param="heater_b_enable" value="{heater_b_enable}"/>
+      <GetParameter param="pad_b_setpoint_c" value="{pad_b_setpoint_c}"/>
+      <GetParameter param="heater_pad_kp_pct_x100" value="{heater_pad_kp_pct_x100}"/>
+      <GetParameter param="heater_pad_ki_pct_x100" value="{heater_pad_ki_pct_x100}"/>
+      <GetParameterInt64 param="command_keepalive_s" value="{command_keepalive_s}"/>
+      <GetParameterInt64 param="command_min_spacing_ms" value="{command_min_spacing_ms}"/>
+
+      <!--
+        Once per entry to AUTO (each entry builds the tree afresh), the first
+        successful write to dcmt0 releases both its brakes, which the FAULT
+        hook and the e-stop safe state engage. Later writes leave the brakes
+        alone, so a brake the firmware engages during the run (its e-stop or
+        watchdog hold) stays on until an operator leaves AUTO and enters it
+        again, and the readings below turn that vessel's heater off.
+      -->
+      <RunOnce then_skip="false">
+        <Script code="dcmt0_released := false"/>
+      </RunOnce>
+
+      <!--
+        dcmt0: a stirrer runs while its enable is on (its PWM is floored above 0).
+        Both motors are one set_open_loop call, so one emit key holds both.
+      -->
+      <Script code="stir_a_on := stir_a_enable == true &amp;&amp; stir_a_pwm != 0; stir_b_on := stir_b_enable == true &amp;&amp; stir_b_pwm != 0; stir_a_cmd := stir_a_on == true ? stir_a_pwm : 0; stir_b_cmd := stir_b_on == true ? stir_b_pwm : 0"/>
+      <BuildArgsJson arg1_name="motor1_pwm" arg1_type="int64" arg1_num="{stir_a_cmd}" arg2_name="motor2_pwm" arg2_type="int64" arg2_num="{stir_b_cmd}" json="{dcmt0_args}"/>
+      <EmitOnChangeOrInterval key="{dcmt0_args}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{dcmt0_sent}" emit="{dcmt0_emit}" reason="{dcmt0_emit_reason}"/>
+      <Fallback name="write_dcmt0_if_emit">
+        <Sequence>
+          <CheckBool value="{dcmt0_emit}" expected="true"/>
+          <Fallback name="release_dcmt0_brakes_once">
+            <ScriptCondition code="dcmt0_released == true"/>
+            <Sequence>
+              <BuildArgsJson arg1_name="motor1_brake" arg1_type="bool" arg1_bool="false" arg2_name="motor2_brake" arg2_type="bool" arg2_bool="false" json="{dcmt0_release_args}"/>
+              <CallDevice device_handle="bread0/dcmt0" function_name="set_brake" args="{dcmt0_release_args}" reason="{dcmt0_emit_reason}"/>
+              <Script code="dcmt0_released := true"/>
+            </Sequence>
+          </Fallback>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{dcmt0_mode_args}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_mode" args="{dcmt0_mode_args}" reason="{dcmt0_emit_reason}"/>
+          <CallDevice device_handle="bread0/dcmt0" function_name="set_open_loop" args="{dcmt0_args}" reason="{dcmt0_emit_reason}" success="{dcmt0_sent}"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+
+      <!--
+        A heater runs only while its vessel is stirred: its enable on, its
+        stirrer on, and that motor read with its brake released, quality OK.
+        Unstirred, the pad heats one layer of liquid. A watchdog trip or an
+        e-stop hold engages the brake, so the reading turns the heater off
+        at the next poll and emit. With no encoders there is no speed to read, so this
+        trusts the commanded PWM, as the stirrer is open loop.
+      -->
+      <Fallback name="heater_a_while_stirring">
+        <Sequence>
+          <CheckBool value="{heater_a_enable}" expected="true"/>
+          <CheckBool value="{stir_a_on}" expected="true"/>
+          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor1_brake" value="{stir_a_brake}" quality="{stir_a_brake_quality}"/>
+          <ScriptCondition code="stir_a_brake == 0 &amp;&amp; stir_a_brake_quality == 'OK'"/>
+          <Script code="heater_a_on := true"/>
+        </Sequence>
+        <Script code="heater_a_on := false"/>
+      </Fallback>
+      <Fallback name="heater_b_while_stirring">
+        <Sequence>
+          <CheckBool value="{heater_b_enable}" expected="true"/>
+          <CheckBool value="{stir_b_on}" expected="true"/>
+          <ReadSignal device_handle="bread0/dcmt0" signal_id="motor2_brake" value="{stir_b_brake}" quality="{stir_b_brake_quality}"/>
+          <ScriptCondition code="stir_b_brake == 0 &amp;&amp; stir_b_brake_quality == 'OK'"/>
+          <Script code="heater_b_on := true"/>
+        </Sequence>
+        <Script code="heater_b_on := false"/>
+      </Fallback>
+
+      <!--
+        rlht0 (vessel A) and rlht1 (vessel B): the pad is on relay 2, so
+        channel 2 is the heater and channel 1 is held off.
+        The slice keeps its settings in RAM only and boots with defaults, so
+        every emit, the keepalive included, sends all five; sending the same
+        values again changes nothing on the slice.
+
+        On: in this order, stopping at the first failure, so the loop is
+        never closed with the wrong thermocouple or gains. tc_select 1 / 2:
+        channel 2 follows TC2, the pad (the boot default, sent so it is never
+        assumed). The 10 s period saves the relay. Channel 2 takes the
+        heater_pad_* gains, channel 1 zeros. Setpoint 1 is 0, which turns
+        channel 1 off.
+
+        Off: the three calls of the safe state, each sent even if another
+        fails; `sent` is all three.
+      -->
+      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_a_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{pad_a_setpoint_c}" arg3_name="kp2_x100" arg3_type="int64" arg3_num="{heater_pad_kp_pct_x100}" arg4_name="ki2_x100" arg4_type="int64" arg4_num="{heater_pad_ki_pct_x100}" json="{rlht0_key}"/>
+      <EmitOnChangeOrInterval key="{rlht0_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht0_sent}" emit="{rlht0_emit}" reason="{rlht0_emit_reason}"/>
+      <Fallback name="write_rlht0_if_emit">
+        <Sequence name="heater_a_on">
+          <CheckBool value="{rlht0_emit}" expected="true"/>
+          <CheckBool value="{heater_a_on}" expected="true"/>
+          <BuildArgsJson arg1_name="period1_ms" arg1_type="int64" arg1_num="10000" arg2_name="period2_ms" arg2_type="int64" arg2_num="10000" json="{rlht0_periods_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_periods_ms" args="{rlht0_periods_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="channel1_thermocouple" arg1_type="int64" arg1_num="1" arg2_name="channel2_thermocouple" arg2_type="int64" arg2_num="2" json="{rlht0_tc_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_tc_select" args="{rlht0_tc_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="kp1_x100" arg1_type="int64" arg1_num="0" arg2_name="ki1_x100" arg2_type="int64" arg2_num="0" arg3_name="kd1_x100" arg3_type="int64" arg3_num="0" arg4_name="kp2_x100" arg4_type="int64" arg4_num="{heater_pad_kp_pct_x100}" arg5_name="ki2_x100" arg5_type="int64" arg5_num="{heater_pad_ki_pct_x100}" arg6_name="kd2_x100" arg6_type="int64" arg6_num="0" json="{rlht0_pid_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_pid_pct_x100" args="{rlht0_pid_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht0_mode_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_mode_args}" reason="{rlht0_emit_reason}"/>
+          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="0" arg2_name="setpoint2_c" arg2_type="double" arg2_num="{pad_a_setpoint_c}" json="{rlht0_setpoints_args}"/>
+          <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_setpoints_args}" reason="{rlht0_emit_reason}" success="{rlht0_sent}"/>
+        </Sequence>
+        <Sequence name="heater_a_off">
+          <CheckBool value="{rlht0_emit}" expected="true"/>
+          <CheckBool value="{heater_a_on}" expected="false"/>
+          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="0" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht0_off_setpoints_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_setpoints" args="{rlht0_off_setpoints_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_setpoints_ok}"/>
+          </ForceSuccess>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{rlht0_off_mode_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_mode" args="{rlht0_off_mode_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_mode_ok}"/>
+          </ForceSuccess>
+          <BuildArgsJson arg1_name="duty1_pct" arg1_type="int64" arg1_num="0" arg2_name="duty2_pct" arg2_type="int64" arg2_num="0" json="{rlht0_off_duty_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht0" function_name="set_open_duty_pct" args="{rlht0_off_duty_args}" reason="{rlht0_emit_reason}" success="{rlht0_off_duty_ok}"/>
+          </ForceSuccess>
+          <Script code="rlht0_sent := rlht0_off_setpoints_ok &amp;&amp; rlht0_off_mode_ok &amp;&amp; rlht0_off_duty_ok"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+
+      <BuildArgsJson arg1_name="heater_on" arg1_type="bool" arg1_bool="{heater_b_on}" arg2_name="pad_setpoint_c" arg2_type="double" arg2_num="{pad_b_setpoint_c}" arg3_name="kp2_x100" arg3_type="int64" arg3_num="{heater_pad_kp_pct_x100}" arg4_name="ki2_x100" arg4_type="int64" arg4_num="{heater_pad_ki_pct_x100}" json="{rlht1_key}"/>
+      <EmitOnChangeOrInterval key="{rlht1_key}" keepalive_s="{command_keepalive_s}" min_spacing_ms="{command_min_spacing_ms}" sent="{rlht1_sent}" emit="{rlht1_emit}" reason="{rlht1_emit_reason}"/>
+      <Fallback name="write_rlht1_if_emit">
+        <Sequence name="heater_b_on">
+          <CheckBool value="{rlht1_emit}" expected="true"/>
+          <CheckBool value="{heater_b_on}" expected="true"/>
+          <BuildArgsJson arg1_name="period1_ms" arg1_type="int64" arg1_num="10000" arg2_name="period2_ms" arg2_type="int64" arg2_num="10000" json="{rlht1_periods_args}"/>
+          <CallDevice device_handle="bread0/rlht1" function_name="set_periods_ms" args="{rlht1_periods_args}" reason="{rlht1_emit_reason}"/>
+          <BuildArgsJson arg1_name="channel1_thermocouple" arg1_type="int64" arg1_num="1" arg2_name="channel2_thermocouple" arg2_type="int64" arg2_num="2" json="{rlht1_tc_args}"/>
+          <CallDevice device_handle="bread0/rlht1" function_name="set_tc_select" args="{rlht1_tc_args}" reason="{rlht1_emit_reason}"/>
+          <BuildArgsJson arg1_name="kp1_x100" arg1_type="int64" arg1_num="0" arg2_name="ki1_x100" arg2_type="int64" arg2_num="0" arg3_name="kd1_x100" arg3_type="int64" arg3_num="0" arg4_name="kp2_x100" arg4_type="int64" arg4_num="{heater_pad_kp_pct_x100}" arg5_name="ki2_x100" arg5_type="int64" arg5_num="{heater_pad_ki_pct_x100}" arg6_name="kd2_x100" arg6_type="int64" arg6_num="0" json="{rlht1_pid_args}"/>
+          <CallDevice device_handle="bread0/rlht1" function_name="set_pid_pct_x100" args="{rlht1_pid_args}" reason="{rlht1_emit_reason}"/>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="closed_loop" json="{rlht1_mode_args}"/>
+          <CallDevice device_handle="bread0/rlht1" function_name="set_mode" args="{rlht1_mode_args}" reason="{rlht1_emit_reason}"/>
+          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="0" arg2_name="setpoint2_c" arg2_type="double" arg2_num="{pad_b_setpoint_c}" json="{rlht1_setpoints_args}"/>
+          <CallDevice device_handle="bread0/rlht1" function_name="set_setpoints" args="{rlht1_setpoints_args}" reason="{rlht1_emit_reason}" success="{rlht1_sent}"/>
+        </Sequence>
+        <Sequence name="heater_b_off">
+          <CheckBool value="{rlht1_emit}" expected="true"/>
+          <CheckBool value="{heater_b_on}" expected="false"/>
+          <BuildArgsJson arg1_name="setpoint1_c" arg1_type="double" arg1_num="0" arg2_name="setpoint2_c" arg2_type="double" arg2_num="0" json="{rlht1_off_setpoints_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht1" function_name="set_setpoints" args="{rlht1_off_setpoints_args}" reason="{rlht1_emit_reason}" success="{rlht1_off_setpoints_ok}"/>
+          </ForceSuccess>
+          <BuildArgsJson arg1_name="mode" arg1_type="string" arg1_str="open_loop" json="{rlht1_off_mode_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht1" function_name="set_mode" args="{rlht1_off_mode_args}" reason="{rlht1_emit_reason}" success="{rlht1_off_mode_ok}"/>
+          </ForceSuccess>
+          <BuildArgsJson arg1_name="duty1_pct" arg1_type="int64" arg1_num="0" arg2_name="duty2_pct" arg2_type="int64" arg2_num="0" json="{rlht1_off_duty_args}"/>
+          <ForceSuccess>
+            <CallDevice device_handle="bread0/rlht1" function_name="set_open_duty_pct" args="{rlht1_off_duty_args}" reason="{rlht1_emit_reason}" success="{rlht1_off_duty_ok}"/>
+          </ForceSuccess>
+          <Script code="rlht1_sent := rlht1_off_setpoints_ok &amp;&amp; rlht1_off_mode_ok &amp;&amp; rlht1_off_duty_ok"/>
+        </Sequence>
+        <AlwaysSuccess/>
+      </Fallback>
+    </ReactiveSequence>
+  </BehaviorTree>
+</root>
