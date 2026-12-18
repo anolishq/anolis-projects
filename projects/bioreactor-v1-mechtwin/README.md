@@ -13,14 +13,37 @@ nothing here drives it.
 | bread0 (CRUMBS) | rlht1 (0x14) | Vessel B: as vessel A |
 | bread0 (CRUMBS) | dcmt0 (0x15) | Stirrers: m1 vessel A, m2 vessel B, both open loop, no encoders |
 
-The Slice boards are gen2, on Arduino Nano (ATmega328P). The RLHTs are built from Slice_RLHT env
-`gen2_nano`; each pad is on relay 2, and relay 1 drives no heater. The DCMT is built from Slice_DCMT env
-`gen2_nano_noenc`. The board generation is a build flag and cannot be read over the bus.
+The Slice boards are gen2, on Arduino Nano (ATmega328P). Each pad is on its RLHT's relay 2, and
+relay 1 drives no heater. The board generation is a build flag and cannot be read over the bus.
 
-Each board needs its own address, set at build time with `-DI2C_ADR=<addr>`. Built without it,
-every RLHT answers at 0x13 (19) and the DCMT at 0x15 (21), so the two RLHTs collide: build at
-least one of them with the flag, and write the addresses into
+## Slice firmware
+
+Flash each board from its repo's `firmware/` with these builds. The RLHT flags are not optional:
+
+| Slice | Address | Build |
+| --- | --- | --- |
+| RLHT, vessel A (rlht0) | 0x13 | `PLATFORMIO_BUILD_FLAGS="-DRLHT_NO_RISE_DELTA_C=-1.0e9" pio run -e gen2_nano -t upload` |
+| RLHT, vessel B (rlht1) | 0x14 | `PLATFORMIO_BUILD_FLAGS="-DRLHT_NO_RISE_DELTA_C=-1.0e9 -DI2C_ADR=20" pio run -e gen2_nano -t upload` |
+| DCMT, both stirrers (dcmt0) | 0x15 | `pio run -e gen2_nano_noenc -t upload` |
+
+**Turn the RLHT's no-rise check off, as bioreactor-v1 does.** Slice_RLHT latches a no-rise fault
+when, in closed loop at 90 % output or more, the loop's thermocouple gains less than 2 °C in 120 s
+(`firmware/src/main.cpp`, `heaterFaultBits`). Here that thermocouple is TC2, on a pad pressed
+against about 8 L of water, which slows the pad's rise long before the setpoint. It trips on this
+load in every configuration measured on bioreactor-v1 (feastorg/Slice_RLHT#88). On this rig on
+2026-12-17, a default build latched it (H2_NO_RISE) about 4 minutes into heating vessel A to 40 °C,
+with the pad at 32 °C. The fault holds both relays off and refuses every set, so the run went to
+FAULT. `-DRLHT_NO_RISE_DELTA_C=-1.0e9` makes every reading at near-full output count as a rise, so
+the check never latches; over-temperature and sensor faults still do. That also removes the only
+firmware check for TC2 coming off the pad, as bioreactor-v1's
+[runbook](../bioreactor-v1/docs/runbook.md), "Firmware", explains.
+
+**Give each RLHT its own address.** Built without `-DI2C_ADR`, every RLHT answers at 0x13 (19) and
+the DCMT at 0x15 (21), so the two RLHTs collide. The addresses above are the ones in
 `config/provider-bread.mechtwin.yaml`.
+
+The tree's `set_pid_pct_x100` needs Slice_RLHT from 8be2ca3, which advertises
+`RLHT_CAP_PID_PERCENT`, as bioreactor-v1's quickstart says.
 
 ## Heaters in MANUAL
 
