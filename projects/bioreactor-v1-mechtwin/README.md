@@ -27,7 +27,7 @@ least one of them with the flag, and write the addresses into
 The pad is on relay 2, so channel 2 is the heater. A gen2 RLHT boots with each channel's loop on
 its own thermocouple, so channel 2 follows TC2, the pad, with no `set_tc_select`. On vessel A on
 2026-12-17, relay 2 at 85 % open loop took TC2 from 23.5 to 29.8 °C in 180 s, and TC1 from 23.8 to
-25.0 °C; relay 1 at 85 % for 180 s left both within 1 °C of the room.
+25.0 °C; relay 1 at 85 % for 180 s left TC2 between 23.0 and 24.3 °C, where it read unheated.
 
 Before closed loop, on each of rlht0 and rlht1, make the calls in bioreactor-v1's
 [runbook](../bioreactor-v1/docs/runbook.md#heater-rlht0), "Heater (rlht0)", for channel 2 instead
@@ -64,17 +64,25 @@ parameters (`stir_a_*`, `heater_a_enable`, `pad_a_setpoint_c`, and the same for 
 - **Heaters:** rlht0 (vessel A) and rlht1 (vessel B) closed loop on channel 2, TC2, at the pad
   setpoint, with the gains in `heater_pad_kp_pct_x100` and `heater_pad_ki_pct_x100`. A heater runs
   only while its vessel is stirred: its enable on, its stirrer on, and that motor read with its
-  brake released. When that stops holding, the heater gets the safe state's three off calls within
-  a tick.
+  brake released. When that stops holding, the heater gets the safe state's three off calls on the
+  tree's next tick. A brake is read at each poll, every 2.5 s, so a brake the firmware engages is
+  seen up to a poll later.
 - **Resends:** each device's commands go out on change and every `command_keepalive_s`, and a
   failed send is retried.
 
-Leaving AUTO for MANUAL stops the stirrers and, unlike bioreactor-v1, turns the heaters off too.
-Entering FAULT also brakes the stirrers.
+Leaving AUTO for MANUAL, or MANUAL for IDLE, turns the heaters off and, unlike bioreactor-v1,
+stops the stirrers too, heaters first. Entering FAULT also brakes the stirrers.
 
-A slice that resets keeps none of its settings. The runtime then refuses automation calls to it
-until AUTO is entered again, and each entry to AUTO sends everything afresh, so after a board reset
-the run needs an operator to leave AUTO and re-enter it.
+**A read that fails stops both vessels.** A device whose poll fails every retry is latched: the
+runtime refuses automation calls to it, and after `max_consecutive_call_failures` (3) refused calls
+the run enters FAULT, which stops both vessels. On a mock bus, an outage of under a second did
+this. When the device answers again the runtime re-runs its safe state, and the run resumes only
+when an operator goes FAULT → MANUAL → AUTO (anolis `docs/safety.md`). The heartbeat reports a run
+that is not in AUTO.
+
+A DCMT that resets between polls is not latched: it boots at PWM 0 with its brakes released, so
+the heaters stay on with the stirrers stopped until the next keepalive sends the PWM again, up to
+`command_keepalive_s` (30 s) later. The pad loops hold the pads at their setpoints meanwhile.
 
 ## Install on the Pi
 
@@ -95,11 +103,15 @@ machine already installed, an upgrade keeps its `runtime.yaml` and ignores `--va
 `docs/deploy/install-sh.md`, "Choosing a runtime variant").
 
 `install.sh` installs only an inert variant, so the automation variant is switched to by hand, as in
-bioreactor-v1's [quickstart](../bioreactor-v1/docs/quickstart-on-pi.md), section 3. The installed
-copy already has its paths rewritten:
+bioreactor-v1's [quickstart](../bioreactor-v1/docs/quickstart-on-pi.md), section 3. Install with
+`--variant telemetry --with-observability` first: the automation variant records to InfluxDB, and
+without it the runtime runs on and records nothing, logging one ERROR (`No API token configured`).
+The installed copy already has its paths rewritten:
 
 ```bash
 sudo cp /opt/anolis/projects/bioreactor-v1-mechtwin/config/anolis-runtime.mechtwin.automation.yaml \
         /opt/anolis/config/runtime.yaml
 sudo systemctl restart anolis-runtime
 ```
+
+Then confirm that `GET /v0/telemetry/status` reports the sink healthy before starting a run.

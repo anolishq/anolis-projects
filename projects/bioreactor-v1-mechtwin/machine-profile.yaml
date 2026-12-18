@@ -42,13 +42,13 @@ operator:
     - group: Vessel A
       items:
         - { parameter: stir_a_enable, label: Stirrer on }
-        - { parameter: stir_a_pwm, label: Stirrer PWM (0-255) }
+        - { parameter: stir_a_pwm, label: Stirrer PWM (128-255) }
         - { parameter: heater_a_enable, label: Heater on }
         - { parameter: pad_a_setpoint_c, label: Pad setpoint, unit: "°C" }
     - group: Vessel B
       items:
         - { parameter: stir_b_enable, label: Stirrer on }
-        - { parameter: stir_b_pwm, label: Stirrer PWM (0-255) }
+        - { parameter: stir_b_pwm, label: Stirrer PWM (128-255) }
         - { parameter: heater_b_enable, label: Heater on }
         - { parameter: pad_b_setpoint_c, label: Pad setpoint, unit: "°C" }
   run:
