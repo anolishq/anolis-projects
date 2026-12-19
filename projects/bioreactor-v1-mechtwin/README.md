@@ -1,9 +1,9 @@
 # Bioreactor v1 mechanical twin
 
 Two vessels side by side with [bioreactor-v1](../bioreactor-v1/)'s stirring and heating, for testing
-stirring, heating and the exhaust conditioner. It has none of v1's sensors: no pH, dissolved oxygen,
-room air or turbidity. The exhaust conditioner is passive, cooled by a cold tap-water line, and
-nothing here drives it.
+stirring, heating and the exhaust conditioner. Of v1's sensors it has only the room-air BME280, on a
+bus of its own: no pH, dissolved oxygen or turbidity. The exhaust conditioner is passive, cooled by a
+cold tap-water line, and nothing here drives it.
 
 ## Hardware topology
 
@@ -12,6 +12,7 @@ nothing here drives it.
 | bread0 (CRUMBS) | rlht0 (0x13) | Vessel A: TC1 in the liquid, TC2 on the heater pad, relay 2 the pad |
 | bread0 (CRUMBS) | rlht1 (0x14) | Vessel B: as vessel A |
 | bread0 (CRUMBS) | dcmt0 (0x15) | Stirrers: m1 vessel A, m2 vessel B, both open loop, no encoders |
+| adafruit0 | room0 (0x76) | Room air: temperature, humidity and pressure (BME280), on `/dev/i2c-3` |
 
 The Slice boards are gen2, on Arduino Nano (ATmega328P). Each pad is on its RLHT's relay 2, and
 relay 1 drives no heater. The board generation is a build flag and cannot be read over the bus.
@@ -66,8 +67,23 @@ The slices are on a Loaf backplane behind a BSS138 level shifter. On that bus th
 I2C controller lost about 14 % of replies, and the `i2c-gpio` software controller lost none
 ([feastorg/CRUMBS#161](https://github.com/feastorg/CRUMBS/issues/161)), so
 `host/prep-raspberrypi-os.sh` turns `i2c_arm` off and serves bus 1 with `i2c-gpio` on GPIO 2/3 at
-about 50 kHz. Those runs were on a gen2 Nano Every DCMT; this machine's gen2 Nano boards have not
-been run on it yet.
+about 50 kHz. Those runs were on a gen2 Nano Every DCMT. On this machine's gen2 Nano boards, on
+2026-12-17, a 120 s soak read the three slices 1,017 times with no failure.
+
+The BME280 is on a second bus, `/dev/i2c-3`: the Pi 4's hardware `i2c3` controller on GPIO 4/5
+(header pins 7 and 29), at 3.3 V with no shifter. Host prep adds `dtoverlay=i2c3,pins_4_5`. Kept
+off the slice bus, a fault on the sensor or its cable cannot fail the slices' reads, which would
+fault the run. The tree never calls the sensor, so once the runtime is up, losing it (its bus,
+the device or the provider process) leaves the vessels running. At startup it is different: a
+provider that cannot be started, or does not answer its Hello or WaitReady, stops the whole
+runtime, vessels included. The hardware controller suits it: the BME280 does not clock-stretch. Until the next
+reboot, `sudo dtoverlay i2c3` loads the bus without one.
+
+With no `/dev/i2c-3` the provider starts with no devices and keeps running, with only warnings in
+the log, so after any restart check that `GET /v0/devices` lists `adafruit0/room0` and that it
+reads with quality OK. Fix a missing bus with host prep or `sudo dtoverlay i2c3`, never with the
+provider's suggested `raspi-config nonint do_i2c 0`: that turns `i2c_arm` on over GPIO 2/3 at once,
+beside `i2c-gpio`, mid-run, and does not create `/dev/i2c-3`.
 
 ## Runtime variants
 
@@ -99,7 +115,7 @@ too. Entering FAULT also brakes the stirrers. A hook call that fails vetoes the 
 the run in AUTO, with whatever the hook had already turned off back on at the next keepalive; FAULT
 or the software stop then leaves AUTO.
 
-**A read that fails stops both vessels.** A device whose poll fails every retry is latched: the
+**A slice read that fails stops both vessels.** A device whose poll fails every retry is latched: the
 runtime refuses automation calls to it, and after `max_consecutive_call_failures` (3) refused calls
 the run enters FAULT, which stops both vessels. Three calls that fail on the bus do the same. On a
 mock bus, an outage of about a second did this within one keepalive. When the device answers again
@@ -143,3 +159,28 @@ sudo systemctl restart anolis-runtime
 Before starting a run, check `GET /v0/telemetry/status`: `running` true, `total_failed` 0, and
 `total_written` rising between reads. `connected` alone is not enough: it is also true when
 InfluxDB refuses the writes.
+
+### Upgrading during a run
+
+A runtime restart closes the open run as abandoned, starts in IDLE with the safe state applied, and
+resets every parameter to its config default, so the enables come back off. To upgrade mid-run with
+one restart, at a marked break:
+
+1. Note the parameters (`GET /v0/parameters`).
+2. Run host prep. It reports `REBOOT REQUIRED` for an overlay it adds, and the workbench shows a
+   reboot pending until the next boot; load the overlay now with `sudo dtoverlay <name>` instead.
+3. Run `install.sh` with the same project and `--keep-hostname`, plus `--no-start`: without it the
+   install restarts the runtime itself, on the old `runtime.yaml`, and the run stops there. The
+   upgrade keeps `runtime.yaml`, so a provider the change adds does not run until the automation
+   config is copied over it.
+4. Run each new provider binary as `anolis`, for example
+   `sudo -u anolis /opt/anolis/bin/anolis-provider-adafruit --version` and
+   `sudo -u anolis /opt/anolis/bin/anolis-provider-adafruit --check-host
+   /opt/anolis/projects/bioreactor-v1-mechtwin/config/provider-adafruit.mechtwin.yaml`, and copy the
+   current `runtime.yaml` aside to restore.
+5. Mark the break in the run. Copy the automation config over `runtime.yaml` and restart (the
+   break starts here). A provider that fails its Hello or its WaitReady stops the runtime, and
+   systemd restarts it every 5 s with the vessels off: then restore the old `runtime.yaml` and
+   restart.
+6. Confirm every provider and device, and telemetry as above. Set the parameters again, go MANUAL →
+   AUTO, and open a new run.

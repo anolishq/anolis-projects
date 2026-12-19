@@ -28,6 +28,22 @@ providers:
       backoff_ms: [200, 500, 1000]
       timeout_ms: 30000
 
+  - id: adafruit0
+    # The room-air BME280 (config/provider-adafruit.mechtwin.yaml). The
+    # deploy token install.sh rewrites to <prefix>/bin, as for bread; the
+    # provider is a frozen Python binary, so a run from a checkout needs the
+    # binary at this path.
+    command: ../anolis-provider-adafruit/build/dev-release/anolis-provider-adafruit
+    args: ["--config", "../anolis-projects/projects/bioreactor-v1-mechtwin/config/provider-adafruit.mechtwin.yaml"]
+    timeout_ms: 5000
+    hello_timeout_ms: 5000
+    ready_timeout_ms: 10000
+    restart_policy:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: [200, 500, 1000]
+      timeout_ms: 30000
+
 polling:
   interval_ms: 2500
 
@@ -45,7 +61,8 @@ automation:
   enabled: false
 
 # Software safe state for POST /v0/estop: the same calls as bioreactor-v1, for
-# this machine's three devices (bioreactor-v1's manual config explains each).
+# this machine's three actuating devices (bioreactor-v1's manual config explains
+# each). The room-air BME280 has nothing to make safe.
 # It is a software stop, not an emergency stop (anolis docs/safety.md).
 safety:
   safe_state:

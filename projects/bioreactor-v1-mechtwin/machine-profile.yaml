@@ -3,9 +3,9 @@ machine_id: bioreactor-v1-mechtwin
 display_name: Bioreactor v1 mechanical twin
 
 # Two vessels side by side, each with bioreactor-v1's stirring and heating and
-# a passive exhaust conditioner on cold tap water, and none of its sensors
-# (no pH, DO, room air or turbidity). For testing stirring, heating and the
-# exhaust conditioner (README.md).
+# a passive exhaust conditioner on cold tap water. Of its sensors only the
+# room-air BME280, on a bus of its own (no pH, DO or turbidity). For testing
+# stirring, heating and the exhaust conditioner (README.md).
 runtime_profiles:
   manual: config/anolis-runtime.mechtwin.manual.yaml
   telemetry: config/anolis-runtime.mechtwin.telemetry.yaml
@@ -15,6 +15,9 @@ providers:
   bread0:
     config: config/provider-bread.mechtwin.yaml
     notes: "CRUMBS bus devices behind a level shifter: rlht0 (vessel A), rlht1 (vessel B), dcmt0 (both stirrers); gen2 Nano boards at 0x13, 0x14, 0x15"
+  adafruit0:
+    config: config/provider-adafruit.mechtwin.yaml
+    notes: "Room-air BME280: room0 (0x76), on its own bus, /dev/i2c-3"
 
 behaviors:
   - behaviors/mechtwin_stir_heat.xml
@@ -29,6 +32,9 @@ compatibility:
     bread0:
       strategy: pinned-ref
       version: "see components"
+    adafruit0:
+      strategy: pinned-ref
+      version: "see components"
 
 operator:
   readings:
@@ -37,6 +43,10 @@ operator:
     - { signal: bread0/rlht0/t2_c, label: Vessel A heater surface, unit: "°C", decimals: 1 }
     - { signal: bread0/rlht1/t1_c, label: Vessel B temperature, unit: "°C", decimals: 1 }
     - { signal: bread0/rlht1/t2_c, label: Vessel B heater surface, unit: "°C", decimals: 1 }
+    # The room the vessels lose heat and water to.
+    - { signal: adafruit0/room0/temperature, label: Room air, unit: "°C", decimals: 1 }
+    - { signal: adafruit0/room0/relative_humidity, label: Room humidity, unit: "%", decimals: 0 }
+    - { signal: adafruit0/room0/pressure, label: Air pressure, unit: hPa, decimals: 1 }
   # The automation variant's parameters (anolis 0.7.0+; run 0.9.0+).
   settings:
     - group: Vessel A
@@ -81,6 +91,9 @@ components:
     bread:
       repo: anolishq/anolis-provider-bread
       version: "0.17.0"
+    adafruit:
+      repo: anolishq/anolis-provider-adafruit
+      version: "0.3.0"
   optional:
     telemetry_export:
       package: anolis-telemetry-export
