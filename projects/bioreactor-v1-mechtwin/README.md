@@ -75,14 +75,15 @@ The BME280 is on a second bus, `/dev/i2c-3`: the Pi 4's hardware `i2c3` controll
 off the slice bus, a fault on the sensor or its cable cannot fail the slices' reads, which would
 fault the run. The tree never calls the sensor, so once the runtime is up, losing it (its bus,
 the device or the provider process) leaves the vessels running. At startup it is different: a
-provider that cannot be started or does not answer its Hello stops the whole runtime, vessels
-included. The hardware controller suits it: the BME280 does not clock-stretch. Until the next
+provider that cannot be started, or does not answer its Hello or WaitReady, stops the whole
+runtime, vessels included. The hardware controller suits it: the BME280 does not clock-stretch. Until the next
 reboot, `sudo dtoverlay i2c3` loads the bus without one.
 
-With no `/dev/i2c-3` the provider starts with no devices and the runtime logs only a WARN, so after
-any restart check that `GET /v0/devices` lists `adafruit0/room0` and that it reads with quality OK.
-Fix a missing bus with host prep or `sudo dtoverlay i2c3`, never with the provider's suggested
-`raspi-config nonint do_i2c 0`: that turns `i2c_arm` back on over GPIO 2/3, beside `i2c-gpio`.
+With no `/dev/i2c-3` the provider starts with no devices and keeps running, with only warnings in
+the log, so after any restart check that `GET /v0/devices` lists `adafruit0/room0` and that it
+reads with quality OK. Fix a missing bus with host prep or `sudo dtoverlay i2c3`, never with the
+provider's suggested `raspi-config nonint do_i2c 0`: that turns `i2c_arm` on over GPIO 2/3 at once,
+beside `i2c-gpio`, mid-run, and does not create `/dev/i2c-3`.
 
 ## Runtime variants
 
@@ -162,14 +163,24 @@ InfluxDB refuses the writes.
 ### Upgrading during a run
 
 A runtime restart closes the open run as abandoned, starts in IDLE with the safe state applied, and
-resets every parameter to its config default, so the enables come back off. To upgrade mid-run:
+resets every parameter to its config default, so the enables come back off. To upgrade mid-run with
+one restart, at a marked break:
 
-1. Note the parameters (`GET /v0/parameters`) and mark the break in the run.
-2. Run host prep; an overlay it adds can be loaded with `sudo dtoverlay` instead of a reboot.
-3. Run `install.sh` as before. The upgrade keeps `runtime.yaml`, so a provider the change adds does
-   not run until the automation config is copied over it again.
-4. Before restarting with it, run each new provider binary as `anolis`
-   (`sudo -u anolis /opt/anolis/bin/<provider> --version` and `--check-host <its config>`), and keep
-   the old `runtime.yaml` to restore if one does not start.
-5. Copy the automation config, restart, confirm every provider and device, then set the parameters
-   again, go MANUAL → AUTO, and open a new run.
+1. Note the parameters (`GET /v0/parameters`).
+2. Run host prep. It reports `REBOOT REQUIRED` for an overlay it adds, and the workbench shows a
+   reboot pending until the next boot; load the overlay now with `sudo dtoverlay <name>` instead.
+3. Run `install.sh` with the same project and `--keep-hostname`, plus `--no-start`: without it the
+   install restarts the runtime itself, on the old `runtime.yaml`, and the run stops there. The
+   upgrade keeps `runtime.yaml`, so a provider the change adds does not run until the automation
+   config is copied over it.
+4. Run each new provider binary as `anolis`, for example
+   `sudo -u anolis /opt/anolis/bin/anolis-provider-adafruit --version` and
+   `sudo -u anolis /opt/anolis/bin/anolis-provider-adafruit --check-host
+   /opt/anolis/projects/bioreactor-v1-mechtwin/config/provider-adafruit.mechtwin.yaml`, and copy the
+   current `runtime.yaml` aside to restore.
+5. Mark the break in the run. Copy the automation config over `runtime.yaml` and restart (the
+   break starts here). A provider that fails its Hello or its WaitReady stops the runtime, and
+   systemd restarts it every 5 s with the vessels off: then restore the old `runtime.yaml` and
+   restart.
+6. Confirm every provider and device, and telemetry as above. Set the parameters again, go MANUAL →
+   AUTO, and open a new run.

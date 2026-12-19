@@ -317,7 +317,7 @@ if [[ "${check_rc}" == 1 && "$(sed -n 1p "$(cfg i2c3)")" == dtoverlay=i2c3,pins_
   && "$(sum "$(cfg i2c3)")" == "${after}" ]] && grep -q 'nothing to do' "${tmp}/i2c3/out.log"; then
   pass "a bare dtoverlay=i2c3 is rewritten in place once, and a second apply changes nothing"
 else
-  fail "dtoverlay=i2c3: --check exited ${check_rc}; config: $(grep -n 'i2c' "$(cfg i2c3)")"
+  fail "dtoverlay=i2c3: --check exited ${check_rc} (want 1); i2c lines: $(grep -n 'i2c' "$(cfg i2c3)" | tr '\n' ' ')(want dtoverlay=i2c3,pins_4_5 on line 1, once)"
 fi
 
 exit "${FAILED}"
