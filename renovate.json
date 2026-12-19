@@ -16,6 +16,17 @@
     },
     {
       "customType": "regex",
+      "description": "Update optional component versions (PyPI packages) pinned in machine-profile.yaml",
+      "managerFilePatterns": [
+        "/projects/.+/machine-profile\\.yaml$/"
+      ],
+      "matchStrings": [
+        "package:\\s*(?<depName>[^\\s]+)\\s*\\n\\s*version:\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
       "description": "Bump the canonical machine-profile schema pin (CI fetches it from the anolis release)",
       "managerFilePatterns": [
         "/^schema-source\\.json$/"
