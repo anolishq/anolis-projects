@@ -1,0 +1,34 @@
+schema_version: 1
+machine_id: bioreactor-lab-grade
+display_name: Lab-Grade Bioreactor (placeholder)
+
+# Placeholder: this project starts from bioreactor-dual-dosing, so every path
+# below is that project's own file. Each one moves into this directory when the
+# two first differ.
+runtime_profiles:
+  manual: ../bioreactor-dual-dosing/config/anolis-runtime.bioreactor.manual.yaml
+
+providers:
+  bread0:
+    config: ../bioreactor-dual-dosing/config/provider-bread.bioreactor.yaml
+  ezo0:
+    config: ../bioreactor-dual-dosing/config/provider-ezo.bioreactor.yaml
+  adafruit0:
+    config: ../bioreactor-dual-dosing/config/provider-adafruit.bioreactor.yaml
+
+# Required by the machine-profile schema; nothing acts on it. There is no
+# components block, so install.sh has no versions to install from this profile.
+compatibility:
+  runtime:
+    config_contract: "01-runtime-config"
+    http_contract: "02-runtime-http"
+  providers:
+    bread0:
+      strategy: pinned-ref
+      version: "as bioreactor-dual-dosing"
+    ezo0:
+      strategy: pinned-ref
+      version: "as bioreactor-dual-dosing"
+    adafruit0:
+      strategy: pinned-ref
+      version: "as bioreactor-dual-dosing"

@@ -1,0 +1,172 @@
+schema_version: 1
+machine_id: bioreactor-dual-dosing
+display_name: Dual-Dosing Bioreactor
+
+runtime_profiles:
+  manual: config/anolis-runtime.bioreactor.manual.yaml
+  telemetry: config/anolis-runtime.bioreactor.telemetry.yaml
+  automation: config/anolis-runtime.bioreactor.automation.yaml
+  full: config/anolis-runtime.bioreactor.full.yaml
+
+providers:
+  bread0:
+    config: config/provider-bread.bioreactor.yaml
+    notes: "CRUMBS bus devices: rlht0 (0x13), dcmt0 (0x14), dcmt1 (0x15); gen1 boards, the RLHT has one relay (see README)"
+  ezo0:
+    config: config/provider-ezo.bioreactor.yaml
+    notes: "EZO sensors: ph0 (0x63), do0 (0x61)"
+  adafruit0:
+    config: config/provider-adafruit.bioreactor.yaml
+    notes: "Room-air BME280: room0 (0x76), on the same I2C bus"
+
+behaviors:
+  - behaviors/bioreactor_stir_dual_dosing.xml
+
+# Required by the machine-profile schema; nothing acts on it. The versions
+# install.sh installs are the release pins under components below.
+compatibility:
+  runtime:
+    config_contract: "01-runtime-config"
+    http_contract: "02-runtime-http"
+  providers:
+    bread0:
+      strategy: pinned-ref
+      version: "see components"
+    ezo0:
+      strategy: pinned-ref
+      version: "see components"
+    adafruit0:
+      strategy: pinned-ref
+      version: "see components"
+
+safety:
+  estop_topology: power_cut
+
+# The workbench's operator panel (anolis 0.7.0+; start.require 0.8.0+;
+# run, its label, require.when and actions 0.9.0+).
+# Presentation only: the runtime does not read it. Parameters are the
+# automation and full variants' automation.parameters.
+operator:
+  readings:
+    - { signal: ezo0/ph0/ph_value, label: pH, decimals: 2 }
+    - { signal: ezo0/do0/do_mg_l, label: Dissolved oxygen, unit: mg/L, decimals: 2 }
+    # TC1 is in the liquid; TC2 is on the heater pad surface.
+    - { signal: bread0/rlht0/t1_c, label: Temperature, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht0/t2_c, label: Heater surface, unit: "°C", decimals: 1 }
+    # The room the vessel loses heat to, and the air pressure DO compensates for.
+    - { signal: adafruit0/room0/temperature, label: Room air, unit: "°C", decimals: 1 }
+    - { signal: adafruit0/room0/pressure, label: Air pressure, unit: hPa, decimals: 1 }
+    - { signal: adafruit0/room0/relative_humidity, label: Room humidity, unit: "%", decimals: 0 }
+    # The turbidity sensor's raw ADC counts (dcmt1 port 1 terminal B); turning
+    # them into turbidity is the analysis' (docs/runbook.md, "Turbidity").
+    - { signal: bread0/dcmt1/input_p1b, label: Turbidity sensor (raw), unit: counts, decimals: 0 }
+  settings:
+    # The impeller (dcmt0 motor 1) runs closed-loop speed.
+    - group: Stirring
+      items:
+        - { parameter: impeller_enable, label: "On" }
+        - { parameter: impeller_rpm, label: Speed, unit: RPM }
+    # The RLHT's loop holds the pad, not the liquid: the liquid settles well
+    # below the pad setpoint. The culture loop sets that setpoint from the
+    # liquid thermocouple instead (docs/runbook.md, "Heater", "Culture loop").
+    - group: Heater
+      items:
+        - { parameter: heater_enable, label: "On" }
+        - { parameter: heater_pad_setpoint_c, label: Pad setpoint, unit: "°C" }
+        - { parameter: heater_culture_loop, label: Culture loop }
+        - { parameter: culture_setpoint_c, label: Culture setpoint, unit: "°C" }
+        - { parameter: heater_pad_max_c, label: Pad max, unit: "°C" }
+    - group: Probes
+      items:
+        - { parameter: compensation_temp_c, label: Compensation temperature, unit: "°C" }
+    # Two peristaltic pumps with the same controls (docs/runbook.md, "Pumps"):
+    # pump1 on dcmt0 motor 2, pump2 on dcmt1 motor 2. What each is for
+    # (feed, sample, harvest) belongs in its group label and its Run now
+    # label; the tree treats both alike.
+    - group: Pump 1
+      items:
+        - { parameter: pump1_schedule_enable, label: Schedule on }
+        - { parameter: pump1_startup_delay_s, label: First pulse after, unit: s }
+        - { parameter: pump1_interval_s, label: Every, unit: s }
+        - { parameter: pump1_pulse_s, label: For, unit: s }
+        - { parameter: pump1_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
+        - { parameter: pump1_run_now_s, label: Run now for, unit: s }
+        - { parameter: pump1_reverse, label: Reverse (from the pump's next start) }
+    - group: Pump 2
+      items:
+        - { parameter: pump2_schedule_enable, label: Schedule on }
+        - { parameter: pump2_startup_delay_s, label: First pulse after, unit: s }
+        - { parameter: pump2_interval_s, label: Every, unit: s }
+        - { parameter: pump2_pulse_s, label: For, unit: s }
+        - { parameter: pump2_max_pulses_per_hour, label: Max pulses per hour (0 = no limit) }
+        - { parameter: pump2_run_now_s, label: Run now for, unit: s }
+        - { parameter: pump2_reverse, label: Reverse (from the pump's next start) }
+    # One 18.5 s burst per interval (docs/runbook.md, "Turbidity").
+    - group: Turbidity
+      items:
+        - { parameter: turbidity_enable, label: "On" }
+        - { parameter: turbidity_interval_s, label: Every, unit: s }
+  # Run now runs a pump once per press, for its pumpN_run_now_s
+  # (RequestedPulseWindow, anolis 0.9.0+).
+  actions:
+    # Checked at each press (anolis 0.10.0, workbench 0.30.0): a pump refuses
+    # every pulse while its brake is engaged.
+    - label: Run pump 1 now
+      parameter: pump1_run_requests
+      require:
+        - { signal: bread0/dcmt0/motor2_brake, equals: false, message: "Release pump 1's brake" }
+    - label: Run pump 2 now
+      parameter: pump2_run_requests
+      require:
+        - { signal: bread0/dcmt1/motor2_brake, equals: false, message: "Release pump 2's brake" }
+  # After a watchdog-trip clear (anolis 0.10.1, workbench 0.31.0): a DCMT's
+  # trip engages both brakes, and in MANUAL nothing turns until they are
+  # released; entering AUTO releases them. The RLHT needs nothing after its
+  # clear.
+  trip_recovery:
+    - device: bread0/dcmt0
+      after_clear:
+        - label: Release both brakes
+          function: set_brake
+          args: { motor1_brake: false, motor2_brake: false }
+          confirm: true
+    - device: bread0/dcmt1
+      after_clear:
+        - label: Release both brakes
+          function: set_brake
+          args: { motor1_brake: false, motor2_brake: false }
+          confirm: true
+  run:
+    label: Run
+    start:
+      # The pumps' schedules stay as set: each is switched on in its own group.
+      enable: [impeller_enable, heater_enable, turbidity_enable]
+      mode: AUTO
+      # No brake check: each entry to AUTO releases both DCMTs' brakes at
+      # its first write (docs/runbook.md, "FAULT and the e-stop brake the
+      # motors"). A firmware hold or latched fault refuses that release;
+      # clear it first.
+    stop:
+      disable: [impeller_enable, heater_enable, turbidity_enable, pump1_schedule_enable, pump2_schedule_enable]
+      mode: IDLE
+
+# Pinned artifact versions for bundle CI.
+# Renovate auto-bumps these when upstream repos publish new releases.
+components:
+  runtime:
+    repo: anolishq/anolis
+    version: "0.18.0"
+  providers:
+    bread:
+      repo: anolishq/anolis-provider-bread
+      version: "0.17.0"
+    ezo:
+      repo: anolishq/anolis-provider-ezo
+      version: "0.7.0"
+    adafruit:
+      repo: anolishq/anolis-provider-adafruit
+      version: "0.3.0"
+  optional:
+    telemetry_export:
+      package: anolis-telemetry-export
+      version: "0.2.0"

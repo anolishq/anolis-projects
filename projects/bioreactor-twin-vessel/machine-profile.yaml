@@ -1,0 +1,100 @@
+schema_version: 1
+machine_id: bioreactor-twin-vessel
+display_name: Twin-Vessel Bioreactor
+
+# Two vessels side by side, each with bioreactor-dual-dosing's stirring and heating and
+# a passive exhaust conditioner on cold tap water. Of its sensors only the
+# room-air BME280, on a bus of its own (no pH, DO or turbidity). For testing
+# stirring, heating and the exhaust conditioner (README.md).
+runtime_profiles:
+  manual: config/anolis-runtime.mechtwin.manual.yaml
+  telemetry: config/anolis-runtime.mechtwin.telemetry.yaml
+  automation: config/anolis-runtime.mechtwin.automation.yaml
+
+providers:
+  bread0:
+    config: config/provider-bread.mechtwin.yaml
+    notes: "CRUMBS bus devices behind a level shifter: rlht0 (vessel A), rlht1 (vessel B), dcmt0 (both stirrers); gen2 Nano boards at 0x13, 0x14, 0x15"
+  adafruit0:
+    config: config/provider-adafruit.mechtwin.yaml
+    notes: "Room-air BME280: room0 (0x76), on its own bus, /dev/i2c-3"
+
+behaviors:
+  - behaviors/mechtwin_stir_heat.xml
+
+# Required by the machine-profile schema; nothing acts on it. The versions
+# install.sh installs are the release pins under components below.
+compatibility:
+  runtime:
+    config_contract: "01-runtime-config"
+    http_contract: "02-runtime-http"
+  providers:
+    bread0:
+      strategy: pinned-ref
+      version: "see components"
+    adafruit0:
+      strategy: pinned-ref
+      version: "see components"
+
+operator:
+  readings:
+    # As bioreactor-dual-dosing: TC1 in the liquid, TC2 on the heater pad surface.
+    - { signal: bread0/rlht0/t1_c, label: Vessel A temperature, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht0/t2_c, label: Vessel A heater surface, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht1/t1_c, label: Vessel B temperature, unit: "°C", decimals: 1 }
+    - { signal: bread0/rlht1/t2_c, label: Vessel B heater surface, unit: "°C", decimals: 1 }
+    # The room the vessels lose heat and water to.
+    - { signal: adafruit0/room0/temperature, label: Room air, unit: "°C", decimals: 1 }
+    - { signal: adafruit0/room0/relative_humidity, label: Room humidity, unit: "%", decimals: 0 }
+    - { signal: adafruit0/room0/pressure, label: Air pressure, unit: hPa, decimals: 1 }
+  # The automation variant's parameters (anolis 0.7.0+; run 0.9.0+).
+  settings:
+    - group: Vessel A
+      items:
+        - { parameter: stir_a_enable, label: Stirrer on }
+        - { parameter: stir_a_pwm, label: Stirrer PWM (128-255) }
+        - { parameter: heater_a_enable, label: Heater on }
+        - { parameter: pad_a_setpoint_c, label: Pad setpoint, unit: "°C" }
+    - group: Vessel B
+      items:
+        - { parameter: stir_b_enable, label: Stirrer on }
+        - { parameter: stir_b_pwm, label: Stirrer PWM (128-255) }
+        - { parameter: heater_b_enable, label: Heater on }
+        - { parameter: pad_b_setpoint_c, label: Pad setpoint, unit: "°C" }
+  run:
+    label: Run
+    start:
+      # No brake check: each entry to AUTO releases dcmt0's brakes at its
+      # first write. A heater runs only while its vessel is stirred.
+      enable: [stir_a_enable, stir_b_enable, heater_a_enable, heater_b_enable]
+      mode: AUTO
+    stop:
+      disable: [stir_a_enable, stir_b_enable, heater_a_enable, heater_b_enable]
+      mode: IDLE
+  trip_recovery:
+    # A DCMT's trip engages both brakes; in MANUAL nothing turns until they
+    # are released.
+    - device: bread0/dcmt0
+      after_clear:
+        - label: Release both brakes
+          function: set_brake
+          args: { motor1_brake: false, motor2_brake: false }
+          confirm: true
+
+# Pinned artifact versions for bundle CI.
+# Renovate auto-bumps these when upstream repos publish new releases.
+components:
+  runtime:
+    repo: anolishq/anolis
+    version: "0.18.0"
+  providers:
+    bread:
+      repo: anolishq/anolis-provider-bread
+      version: "0.17.0"
+    adafruit:
+      repo: anolishq/anolis-provider-adafruit
+      version: "0.3.0"
+  optional:
+    telemetry_export:
+      package: anolis-telemetry-export
+      version: "0.2.0"

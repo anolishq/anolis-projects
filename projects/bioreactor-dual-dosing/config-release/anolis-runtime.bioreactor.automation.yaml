@@ -1,0 +1,529 @@
+runtime:
+  name: bioreactor-automation
+  shutdown_timeout_ms: 3000
+  startup_timeout_ms: 30000
+
+http:
+  enabled: true
+  bind: 127.0.0.1
+  port: 8080
+  cors_allowed_origins:
+    - http://localhost:3000
+    - http://127.0.0.1:3000
+  cors_allow_credentials: false
+
+providers:
+  - id: bread0
+    command: /usr/local/bin/anolis-provider-bread
+    args: ["--config", "projects/bioreactor-dual-dosing/config/provider-bread.bioreactor.yaml"]
+    timeout_ms: 5000
+    hello_timeout_ms: 2000
+    ready_timeout_ms: 10000
+    restart_policy:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: [200, 500, 1000]
+      timeout_ms: 30000
+
+  - id: ezo0
+    command: /usr/local/bin/anolis-provider-ezo
+    args: ["--config", "projects/bioreactor-dual-dosing/config/provider-ezo.bioreactor.yaml"]
+    timeout_ms: 5000
+    hello_timeout_ms: 5000
+    ready_timeout_ms: 10000
+    restart_policy:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: [200, 500, 1000]
+      timeout_ms: 30000
+
+  - id: adafruit0
+    command: /usr/local/bin/anolis-provider-adafruit
+    args: ["--config", "projects/bioreactor-dual-dosing/config/provider-adafruit.bioreactor.yaml"]
+    timeout_ms: 5000
+    hello_timeout_ms: 5000
+    ready_timeout_ms: 10000
+    restart_policy:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: [200, 500, 1000]
+      timeout_ms: 30000
+
+polling:
+  interval_ms: 2500
+
+# Token comes from INFLUXDB_TOKEN in /etc/anolis/runtime.env (written by
+# install.sh --with-observability), never from this world-readable file.
+telemetry:
+  enabled: true
+  influxdb:
+    url: http://localhost:8086
+    org: anolis
+    bucket: anolis
+    batch_size: 100
+    flush_interval_ms: 1000
+
+automation:
+  enabled: true
+  behavior_tree: projects/bioreactor-dual-dosing/behaviors/bioreactor_stir_dual_dosing.xml
+  tick_rate_hz: 2
+  manual_gating_policy: BLOCK
+  # The tree is a control loop whose root returns SUCCESS every tick, and it
+  # relies on being ticked again (anolis 0.6.0+, anolishq/anolis#596). stop
+  # would leave the outputs where its first tick set them.
+  on_terminal: repeat
+  parameters:
+    # The impeller, dcmt0 motor 1, in closed-loop speed with the bench's
+    # feedforward (the tree sends it). The range is what the bench tested
+    # with that feedforward, 30 to 200 rpm (feastorg/Slice_DCMT
+    # docs/bench/2026-12-01-rig-bring-up.md at 408ec63); below 30 is
+    # untested, so 0-29 is refused and impeller_enable stops it. At 200 rpm
+    # the impeller held PWM 136-148. The worst case is 200 / 1.494 plus the
+    # 20-PWM trim, about 154, over the run's 150 limit; that is accepted.
+    # Above 200 rpm needs the feedforward refitted over PWM 30-255 first.
+    - name: impeller_enable
+      type: bool
+      default: false
+    - name: impeller_rpm
+      type: int64
+      default: 190
+      min: 30
+      max: 200
+    # The impeller's speed-loop feedforward (set_speed_ff, motor 1): static
+    # PWM, rpm per PWM x1000 and the PI trim's bound in PWM. The defaults
+    # are the bench fit for this impeller in the vessel (the same bench
+    # record): static 0, 1.494 rpm per PWM, trim 20; trim 255 is no bound.
+    # impeller_rpm's range and PWM worst case above hold at these defaults.
+    # A wrong value can stall the impeller (the stall latch then brakes
+    # dcmt0 and the run faults) or overdrive it; change them only from a
+    # bench refit.
+    - name: impeller_ff_static_pwm
+      type: int64
+      default: 0
+      min: 0
+      max: 255
+    - name: impeller_ff_rpm_per_pwm_x1000
+      type: int64
+      default: 1494
+      min: 0
+      max: 65535
+    - name: impeller_ff_trim_pwm
+      type: int64
+      default: 20
+      min: 0
+      max: 255
+    # Two peristaltic pumps with the same controls: pump1 on dcmt0 motor 2,
+    # pump2 on dcmt1 motor 2, each on/off at PWM 255 (they barely turn at
+    # 60). What each is for is the operator panel's label. A pump runs while
+    # its schedule or a Run now pulse is active (docs/runbook.md, "Pumps"):
+    # - pumpN_reverse: run it backwards (PWM -255). Read when the pump
+    #   starts and held until it stops, so it takes effect the next time the
+    #   pump starts.
+    # - pumpN_run_requests: each increase ("Run now") runs it once for
+    #   pumpN_run_now_s.
+    # - pumpN_schedule_enable and the rest: a pulse of pumpN_pulse_s every
+    #   pumpN_interval_s, the first pumpN_startup_delay_s after it is enabled;
+    #   pumpN_max_pulses_per_hour 0 means no rate cap. Off by default.
+    - name: pump1_reverse
+      type: bool
+      default: false
+    - name: pump1_run_requests
+      type: int64
+      default: 0
+      min: 0
+      max: 1000000000
+    - name: pump1_run_now_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump1_schedule_enable
+      type: bool
+      default: false
+    - name: pump1_startup_delay_s
+      type: int64
+      default: 60
+      min: 0
+      max: 3600
+    - name: pump1_interval_s
+      type: int64
+      default: 900
+      min: 1
+      max: 86400
+    - name: pump1_pulse_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump1_max_pulses_per_hour
+      type: int64
+      default: 0
+      min: 0
+      max: 3600
+    - name: pump2_reverse
+      type: bool
+      default: false
+    - name: pump2_run_requests
+      type: int64
+      default: 0
+      min: 0
+      max: 1000000000
+    - name: pump2_run_now_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump2_schedule_enable
+      type: bool
+      default: false
+    - name: pump2_startup_delay_s
+      type: int64
+      default: 60
+      min: 0
+      max: 3600
+    - name: pump2_interval_s
+      type: int64
+      default: 900
+      min: 1
+      max: 86400
+    - name: pump2_pulse_s
+      type: int64
+      default: 5
+      min: 1
+      max: 3600
+    - name: pump2_max_pulses_per_hour
+      type: int64
+      default: 0
+      min: 0
+      max: 3600
+    # The turbidity sampler, dcmt1 motor 1: one 18.5 s burst
+    # (turbidity_kick_pwm for 1 s, then turbidity_run_pwm) every
+    # turbidity_interval_s, from the first enabled tick. The interval must
+    # stay longer than the 19 s window. The motor needs about 50 % duty
+    # (PWM 128) or more to move; at 60 it only whines (feastorg/Slice_DCMT
+    # docs/bench/2026-12-01-rig-bring-up.md).
+    - name: turbidity_enable
+      type: bool
+      default: false
+    - name: turbidity_interval_s
+      type: int64
+      default: 900
+      min: 60
+      max: 86400
+    - name: turbidity_kick_pwm
+      type: int64
+      default: 255
+      min: 0
+      max: 255
+    - name: turbidity_run_pwm
+      type: int64
+      default: 128
+      min: 0
+      max: 255
+    # The heater (rlht0), in a loop closed on the pad thermocouple: the
+    # behavior tree holds the pad at heater_pad_setpoint_c while
+    # heater_enable is on, and turns the heater off while it is off. The
+    # liquid settles below the pad, by a gap that grows with how far it is
+    # above room temperature: pick the pad setpoint from the room and target
+    # temperatures, then correct it from a reference thermometer
+    # (docs/runbook.md, "Choosing the pad setpoint"). 0 is off. The cap stays under
+    # scripts/heater_guard.py's default pad limit of 70 C.
+    - name: heater_enable
+      type: bool
+      default: false
+    - name: heater_pad_setpoint_c
+      type: double
+      default: 0.0
+      min: 0.0
+      max: 65.0
+    # The RLHT pad loop's gains, sent x100 to set_pid_pct_x100 as they are:
+    # kp in % of the relay period per C, ki in % per (C s). The defaults,
+    # kp 50 and ki 0.5, are from a step sweep of this pad on the rig
+    # (feastorg/Slice_RLHT docs/bench/2026-12-01-pad-tuning.md at 7e36cb8;
+    # 10 s period, kd 0): at 28-40 C the last minute's mean pad reading was
+    # within 0.2 C of setpoint, the reading itself swinging about +/-0.7 C
+    # (mostly the MAX6675's 0.25 C steps), and upward steps overshot up to
+    # 1.0 C. kp 50 was the top of the grid, each hold was 3 minutes, and the
+    # vessel held about 8 L of water, not culture; another fill or stirring
+    # may change the losses. Needs Slice_RLHT from 8be2ca3, which advertises
+    # RLHT_CAP_PID_PERCENT.
+    - name: heater_pad_kp_pct_x100
+      type: int64
+      default: 5000
+      min: 0
+      max: 65535
+    - name: heater_pad_ki_pct_x100
+      type: int64
+      default: 50
+      min: 0
+      max: 65535
+    # The culture loop (behaviors/, "The culture loop"; docs/runbook.md,
+    # "Culture loop"): with heater_culture_loop on, the tree sets the pad
+    # setpoint itself every culture_interval_s from the liquid thermocouple's
+    # reading, t1_c, as reported, between culture_setpoint_c and
+    # heater_pad_max_c. heater_pad_setpoint_c is then the fallback while
+    # t1_c does not read OK. The gains are estimates for this 8 L vessel
+    # (time constant about 3-4 h, pad-to-liquid gain about 0.48), not yet
+    # tuned on the rig. heater_pad_max_c is the only bound if t1_c reads
+    # wrong but OK, so keep it a few degrees above the pad the target needs
+    # (about 26 C for 23 C).
+    - name: heater_culture_loop
+      type: bool
+      default: false
+    - name: culture_setpoint_c
+      type: double
+      default: 23.0
+      min: 0.0
+      max: 45.0
+    - name: heater_pad_max_c
+      type: double
+      default: 30.0
+      min: 0.0
+      max: 65.0
+    - name: culture_kp
+      type: double
+      default: 10.0
+      min: 0.0
+      max: 50.0
+    - name: culture_ki_per_h
+      type: double
+      default: 2.0
+      min: 0.0
+      max: 100.0
+    - name: culture_interval_s
+      type: int64
+      default: 60
+      min: 5
+      max: 600
+    # The temperature the pH and DO probes compensate for: the culture's.
+    # Sent on each entry to AUTO, and whenever it changes.
+    - name: compensation_temp_c
+      type: double
+      default: 25.0
+      min: 0.0
+      max: 100.0
+    - name: command_keepalive_s
+      type: int64
+      default: 30
+      min: 0
+      max: 3600
+    - name: command_min_spacing_ms
+      type: int64
+      default: 500
+      min: 0
+      max: 600000
+  mode_transition_hooks:
+    before_transition:
+      - from: AUTO
+        to: MANUAL
+        # Stops the motors the behavior tree drives (dcmt0, dcmt1). The heater
+        # (rlht0) is left as the tree last set it: cutting heat on a routine
+        # hand-off would cool the culture. It holds in MANUAL, under operator
+        # control, and MANUAL -> IDLE turns it off.
+        fail_on_error: true
+        calls:
+          - device_handle: bread0/dcmt0
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt0
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+          - device_handle: bread0/dcmt1
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt1
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+      - from: MANUAL
+        to: IDLE
+        # IDLE blocks control calls, so an output left on here cannot be
+        # corrected without leaving IDLE, and Slice_RLHT has no over-temperature
+        # cutoff of its own. Stop the motors and turn the heater off with the
+        # same three rlht0 calls as safety.safe_state below, whose comment says
+        # why there are three and why they run in this order.
+        fail_on_error: true
+        calls:
+          - device_handle: bread0/dcmt0
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt0
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+          - device_handle: bread0/dcmt1
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt1
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+          - device_handle: bread0/rlht0
+            function_name: set_setpoints
+            args:
+              setpoint1_c: 0.0
+              setpoint2_c: 0.0
+          - device_handle: bread0/rlht0
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/rlht0
+            function_name: set_open_duty_pct
+            args:
+              duty1_pct: 0
+              duty2_pct: 0
+      - from: "*"
+        to: FAULT
+        # FAULT is fail-safe: best-effort output writes, never block FAULT entry.
+        # Stops the motors and turns the heater off, with the same three rlht0
+        # calls as safety.safe_state below: a culture survives a cooling vessel
+        # better than a heater nobody is supervising.
+        fail_on_error: false
+        calls:
+          - device_handle: bread0/dcmt0
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt0
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+          # Then brake both motors, so they are held, not coasting. The tree
+          # releases a DCMT's brakes before it drives it again, at the next
+          # entry to AUTO; the firmware refuses that release while one of its
+          # own latches holds, until clear_faults or the release.
+          - device_handle: bread0/dcmt0
+            function_name: set_brake
+            args:
+              motor1_brake: true
+              motor2_brake: true
+          - device_handle: bread0/dcmt1
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/dcmt1
+            function_name: set_open_loop
+            args:
+              motor1_pwm: 0
+              motor2_pwm: 0
+          - device_handle: bread0/dcmt1
+            function_name: set_brake
+            args:
+              motor1_brake: true
+              motor2_brake: true
+          - device_handle: bread0/rlht0
+            function_name: set_setpoints
+            args:
+              setpoint1_c: 0.0
+              setpoint2_c: 0.0
+          - device_handle: bread0/rlht0
+            function_name: set_mode
+            args:
+              mode: open_loop
+          - device_handle: bread0/rlht0
+            function_name: set_open_duty_pct
+            args:
+              duty1_pct: 0
+              duty2_pct: 0
+
+# Software safe-state for POST /v0/estop (anolis#219).
+#
+# DISTINCT from automation.mode_transition_hooks: those fire on MODE
+# TRANSITIONS, this fires when the operator pulls the software e-stop. The
+# runtime parses it independently of the automation section, so it works on the
+# pure-manual variant too — which is the default install, and the one where a
+# novice is most likely to reach for the e-stop.
+#
+# Without this block the ladder (hooks -> setpoints -> zero) finds every rung
+# empty, reports software_safe_state "none", and /v0/estop latches without
+# driving anything. Verified on pi-g1 2026-08-03: the impeller kept spinning
+# straight through an e-stop press.
+safety:
+  safe_state:
+    hooks:
+      - device_handle: bread0/dcmt0
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/dcmt0
+        function_name: set_open_loop
+        args:
+          motor1_pwm: 0
+          motor2_pwm: 0
+      # Then brake both motors, so they are held, not coasting. Slice_DCMT
+      # always accepts engaging a brake, even under its own e-stop or
+      # watchdog hold. In AUTO the tree releases them before it drives a
+      # motor again; in MANUAL, release them with set_brake(false, false).
+      - device_handle: bread0/dcmt0
+        function_name: set_brake
+        args:
+          motor1_brake: true
+          motor2_brake: true
+      - device_handle: bread0/dcmt1
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/dcmt1
+        function_name: set_open_loop
+        args:
+          motor1_pwm: 0
+          motor2_pwm: 0
+      - device_handle: bread0/dcmt1
+        function_name: set_brake
+        args:
+          motor1_brake: true
+          motor2_brake: true
+      # The heater (bread0/rlht0): three calls, each one safe if another is
+      # lost. set_setpoints 0/0 turns a closed-loop heater off on Slice_RLHT
+      # firmware from 16a04dd on, where a setpoint <= 0 means off; on earlier
+      # firmware the PID keeps its stored output term, so it does not reliably
+      # zero the duty, and only the two calls after it do. Mode goes before
+      # duty because the slice ignores set_open_duty_pct in closed loop. On
+      # firmware with feastorg/Slice_RLHT#24, entering open loop zeroes both
+      # on-times, so the relay stops at set_mode; on earlier firmware the
+      # heater holds its last PID duty until the duty call lands. Since
+      # anolis-provider-bread 0.8.0 a call to a slice on CRUMBS 1600 or later
+      # is confirmed: OK means the slice applied it, a refusal such as ESTOP
+      # fails the call, and a frame the slice does not count is sent up to 3
+      # times, then reported unavailable. Device health's set_confirmation
+      # metric says whether a device's OKs are confirmed. If the slice drops
+      # off the bus, its command watchdog (command_watchdog_ms in the provider
+      # config) opens both relays. Read rlht0 back after an e-stop all the
+      # same. The zero setpoints persist: closed-loop heating does not resume
+      # until a setpoint is set again. Needs anolis >= 0.1.41, which resolves
+      # uint64 hook arguments (anolishq/anolis#252).
+      - device_handle: bread0/rlht0
+        function_name: set_setpoints
+        args:
+          setpoint1_c: 0.0
+          setpoint2_c: 0.0
+      - device_handle: bread0/rlht0
+        function_name: set_mode
+        args:
+          mode: open_loop
+      - device_handle: bread0/rlht0
+        function_name: set_open_duty_pct
+        args:
+          duty1_pct: 0
+          duty2_pct: 0
+
+# dcmt1's port 1 terminal B carries the turbidity sensor (input_p1b). Its
+# build (gen1_nano_analog1) has no analog input on the other three pins, which
+# read QUALITY_UNKNOWN and would otherwise mark the device STALE.
+health:
+  excluded_signals:
+    - device_handle: bread0/dcmt1
+      signals: [input_p1a, input_p2a, input_p2b]
+
+logging:
+  level: info
