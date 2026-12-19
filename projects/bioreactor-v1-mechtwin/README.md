@@ -1,9 +1,9 @@
 # Bioreactor v1 mechanical twin
 
 Two vessels side by side with [bioreactor-v1](../bioreactor-v1/)'s stirring and heating, for testing
-stirring, heating and the exhaust conditioner. It has none of v1's sensors: no pH, dissolved oxygen,
-room air or turbidity. The exhaust conditioner is passive, cooled by a cold tap-water line, and
-nothing here drives it.
+stirring, heating and the exhaust conditioner. Of v1's sensors it has only the room-air BME280, on a
+bus of its own: no pH, dissolved oxygen or turbidity. The exhaust conditioner is passive, cooled by a
+cold tap-water line, and nothing here drives it.
 
 ## Hardware topology
 
@@ -12,6 +12,7 @@ nothing here drives it.
 | bread0 (CRUMBS) | rlht0 (0x13) | Vessel A: TC1 in the liquid, TC2 on the heater pad, relay 2 the pad |
 | bread0 (CRUMBS) | rlht1 (0x14) | Vessel B: as vessel A |
 | bread0 (CRUMBS) | dcmt0 (0x15) | Stirrers: m1 vessel A, m2 vessel B, both open loop, no encoders |
+| adafruit0 | room0 (0x76) | Room air: temperature, humidity and pressure (BME280), on `/dev/i2c-3` |
 
 The Slice boards are gen2, on Arduino Nano (ATmega328P). Each pad is on its RLHT's relay 2, and
 relay 1 drives no heater. The board generation is a build flag and cannot be read over the bus.
@@ -66,8 +67,15 @@ The slices are on a Loaf backplane behind a BSS138 level shifter. On that bus th
 I2C controller lost about 14 % of replies, and the `i2c-gpio` software controller lost none
 ([feastorg/CRUMBS#161](https://github.com/feastorg/CRUMBS/issues/161)), so
 `host/prep-raspberrypi-os.sh` turns `i2c_arm` off and serves bus 1 with `i2c-gpio` on GPIO 2/3 at
-about 50 kHz. Those runs were on a gen2 Nano Every DCMT; this machine's gen2 Nano boards have not
-been run on it yet.
+about 50 kHz. Those runs were on a gen2 Nano Every DCMT. On this machine's gen2 Nano boards, on
+2026-12-17, a 120 s soak read the three slices 1,017 times with no failure.
+
+The BME280 is on a second bus, `/dev/i2c-3`: the Pi 4's hardware `i2c3` controller on GPIO 4/5
+(header pins 7 and 29), at 3.3 V with no shifter. Host prep adds `dtoverlay=i2c3,pins_4_5`. Kept
+off the slice bus, a fault on the sensor or its cable cannot fail the slices' reads, which would
+fault the run; the tree never calls the sensor, so losing it leaves the vessels running. The
+hardware controller suits it: the BME280 does not clock-stretch. Until the next reboot,
+`sudo dtoverlay i2c3` loads the bus without one.
 
 ## Runtime variants
 

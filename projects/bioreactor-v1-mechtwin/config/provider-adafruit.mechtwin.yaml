@@ -1,0 +1,12 @@
+# anolis-provider-adafruit: the room-air BME280 beside the vessels, on its own
+# I2C bus, /dev/i2c-3: the Pi 4's hardware i2c3 controller on GPIO 4/5
+# (host/prep-raspberrypi-os.sh). It is kept off the slice bus so that a fault
+# on it cannot fail the slices' reads, which would fault the run. It records
+# the room the vessels lose heat and water to. The breakout answers at 0x76;
+# the provider's default is 0x77.
+i2c_bus: 3
+devices:
+  - id: room0
+    type: bme280
+    label: Room air
+    address: 0x76

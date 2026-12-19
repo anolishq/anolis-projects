@@ -88,7 +88,7 @@ chmod 644 "$(cfg fresh)"
 before="$(sum "$(cfg fresh)")"
 prep fresh
 if [[ "$(rc fresh)" == 0 ]]; then pass "apply on a fresh Pi 4 exits 0"; else fail "apply exited $(rc fresh): $(tail -5 "${tmp}/fresh/out.log")"; fi
-for line in dtparam=i2c_arm=off "${OVERLAY}" core_freq_min=500; do
+for line in dtparam=i2c_arm=off "${OVERLAY}" dtoverlay=i2c3,pins_4_5 core_freq_min=500; do
   if [[ "$(count "$(cfg fresh)" "${line}")" == 1 ]]; then pass "config.txt has ${line} once"; else fail "config.txt has ${line} $(count "$(cfg fresh)" "${line}") times"; fi
 done
 if [[ "$(tail -1 "$(cfg fresh)")" == core_freq_min=500 && "$(count "$(cfg fresh)" '[all]')" == 1 ]]; then
@@ -301,5 +301,23 @@ for other in 'dtoverlay=i2c-gpio,bus=4,i2c_gpio_sda=23,i2c_gpio_scl=24' 'dtoverl
     fail "${other} after bus 1's line: --check exited ${check_rc}: $(cat "${tmp}/after/out.log")"
   fi
 done
+
+# 13. The room sensor's bus: a bare dtoverlay=i2c3 already in config.txt is
+#     rewritten in place, once, to name its pins, and a second apply then
+#     changes nothing; it is not treated as an i2c-gpio instance on another bus.
+prepared i2c3
+sed -i '/^dtoverlay=i2c3/d' "$(cfg i2c3)"
+printf '%s\n' 'dtoverlay=i2c3' >>"$(cfg i2c3)"
+prep i2c3 --check
+check_rc="$(rc i2c3)"
+prep i2c3
+after="$(sum "$(cfg i2c3)")"
+prep i2c3
+if [[ "${check_rc}" == 1 && "$(count "$(cfg i2c3)" dtoverlay=i2c3,pins_4_5)" == 1 && "$(grep -c '^dtoverlay=i2c3' "$(cfg i2c3)")" == 1 \
+  && "$(sum "$(cfg i2c3)")" == "${after}" ]] && grep -q 'nothing to do' "${tmp}/i2c3/out.log"; then
+  pass "a bare dtoverlay=i2c3 is rewritten in place once, and a second apply changes nothing"
+else
+  fail "dtoverlay=i2c3: --check exited ${check_rc}; config: $(grep -n 'i2c' "$(cfg i2c3)")"
+fi
 
 exit "${FAILED}"

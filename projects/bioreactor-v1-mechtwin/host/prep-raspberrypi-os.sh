@@ -19,6 +19,10 @@
 #   - core_freq_min=500, as on the bench where i2c-gpio was tested. The
 #     software controller's timing does not divide from the core clock, so it
 #     is kept to match those runs, not because i2c-gpio needs it;
+#   - a second bus, /dev/i2c-3, for the room-air BME280: the hardware i2c3
+#     controller on GPIO 4/5 (dtoverlay=i2c3,pins_4_5), off the slice bus so
+#     that a fault on it cannot fail the slices' reads. A BME280 at 3.3 V on
+#     the Pi does not clock-stretch, so the hardware controller suits it;
 #   - the anolis service user, created the way install.sh would create it, and
 #     made a member of the group that owns the I2C device node.
 #
@@ -55,8 +59,8 @@ readonly SYS_MODULE_DIR="${SYS_MODULE_DIR:-/sys/module}"
 readonly REBOOT_FLAG="${REBOOT_FLAG:-/run/reboot-required}"
 readonly BOARD="Raspberry Pi 4 Model B"
 # This machine's config.txt lines: key -> value.
-readonly -a CONFIG_KEYS=("dtparam=i2c_arm" "dtoverlay=i2c-gpio" "core_freq_min")
-readonly -a CONFIG_VALUES=("off" "bus=1,i2c_gpio_sda=2,i2c_gpio_scl=3,i2c_gpio_delay_us=10" "500")
+readonly -a CONFIG_KEYS=("dtparam=i2c_arm" "dtoverlay=i2c-gpio" "dtoverlay=i2c3" "core_freq_min")
+readonly -a CONFIG_VALUES=("off" "bus=1,i2c_gpio_sda=2,i2c_gpio_scl=3,i2c_gpio_delay_us=10" "pins_4_5" "500")
 
 CHECK=0
 ANY_BOARD=0
@@ -130,12 +134,15 @@ CONFIG_AWK=$(cat <<'AWK'
             name = trim(comma ? substr(rest, 1, comma - 1) : rest)
             if (name != ov) { if (mode == "set") print; next }
             params = comma ? substr(rest, comma + 1) : ""
-            # Only the instance on bus 1 is this one. Another, including one
-            # with no bus= (the kernel then numbers it, probably 3), is left
-            # alone, and is not read as this one's value.
-            n = split(params, items, ","); bus1 = 0
-            for (i = 1; i <= n; i++) { item = items[i]; gsub(/[[:space:]]/, "", item); if (item == "bus=1") bus1 = 1 }
-            if (!bus1) { if (mode == "set") print; next }
+            # i2c-gpio can be loaded more than once: only the instance on
+            # bus 1 is this one. Another, including one with no bus= (the
+            # kernel then numbers it, probably 3), is left alone, and is not
+            # read as this one's value. Other overlays load once.
+            if (ov == "i2c-gpio") {
+                n = split(params, items, ","); bus1 = 0
+                for (i = 1; i <= n; i++) { item = items[i]; gsub(/[[:space:]]/, "", item); if (item == "bus=1") bus1 = 1 }
+                if (!bus1) { if (mode == "set") print; next }
+            }
             v = params; ind = indented; found = 1
             if (mode == "set") { print prop "=" ov "," value comment; done = 1 }
             next
