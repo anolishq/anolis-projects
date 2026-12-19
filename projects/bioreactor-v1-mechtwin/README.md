@@ -73,9 +73,16 @@ about 50 kHz. Those runs were on a gen2 Nano Every DCMT. On this machine's gen2 
 The BME280 is on a second bus, `/dev/i2c-3`: the Pi 4's hardware `i2c3` controller on GPIO 4/5
 (header pins 7 and 29), at 3.3 V with no shifter. Host prep adds `dtoverlay=i2c3,pins_4_5`. Kept
 off the slice bus, a fault on the sensor or its cable cannot fail the slices' reads, which would
-fault the run; the tree never calls the sensor, so losing it leaves the vessels running. The
-hardware controller suits it: the BME280 does not clock-stretch. Until the next reboot,
-`sudo dtoverlay i2c3` loads the bus without one.
+fault the run. The tree never calls the sensor, so once the runtime is up, losing it (its bus,
+the device or the provider process) leaves the vessels running. At startup it is different: a
+provider that cannot be started or does not answer its Hello stops the whole runtime, vessels
+included. The hardware controller suits it: the BME280 does not clock-stretch. Until the next
+reboot, `sudo dtoverlay i2c3` loads the bus without one.
+
+With no `/dev/i2c-3` the provider starts with no devices and the runtime logs only a WARN, so after
+any restart check that `GET /v0/devices` lists `adafruit0/room0` and that it reads with quality OK.
+Fix a missing bus with host prep or `sudo dtoverlay i2c3`, never with the provider's suggested
+`raspi-config nonint do_i2c 0`: that turns `i2c_arm` back on over GPIO 2/3, beside `i2c-gpio`.
 
 ## Runtime variants
 
@@ -107,7 +114,7 @@ too. Entering FAULT also brakes the stirrers. A hook call that fails vetoes the 
 the run in AUTO, with whatever the hook had already turned off back on at the next keepalive; FAULT
 or the software stop then leaves AUTO.
 
-**A read that fails stops both vessels.** A device whose poll fails every retry is latched: the
+**A slice read that fails stops both vessels.** A device whose poll fails every retry is latched: the
 runtime refuses automation calls to it, and after `max_consecutive_call_failures` (3) refused calls
 the run enters FAULT, which stops both vessels. Three calls that fail on the bus do the same. On a
 mock bus, an outage of about a second did this within one keepalive. When the device answers again
@@ -151,3 +158,18 @@ sudo systemctl restart anolis-runtime
 Before starting a run, check `GET /v0/telemetry/status`: `running` true, `total_failed` 0, and
 `total_written` rising between reads. `connected` alone is not enough: it is also true when
 InfluxDB refuses the writes.
+
+### Upgrading during a run
+
+A runtime restart closes the open run as abandoned, starts in IDLE with the safe state applied, and
+resets every parameter to its config default, so the enables come back off. To upgrade mid-run:
+
+1. Note the parameters (`GET /v0/parameters`) and mark the break in the run.
+2. Run host prep; an overlay it adds can be loaded with `sudo dtoverlay` instead of a reboot.
+3. Run `install.sh` as before. The upgrade keeps `runtime.yaml`, so a provider the change adds does
+   not run until the automation config is copied over it again.
+4. Before restarting with it, run each new provider binary as `anolis`
+   (`sudo -u anolis /opt/anolis/bin/<provider> --version` and `--check-host <its config>`), and keep
+   the old `runtime.yaml` to restore if one does not start.
+5. Copy the automation config, restart, confirm every provider and device, then set the parameters
+   again, go MANUAL → AUTO, and open a new run.

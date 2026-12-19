@@ -3,9 +3,9 @@ machine_id: bioreactor-v1-mechtwin
 display_name: Bioreactor v1 mechanical twin
 
 # Two vessels side by side, each with bioreactor-v1's stirring and heating and
-# a passive exhaust conditioner on cold tap water, and none of its sensors
-# (no pH, DO, room air or turbidity). For testing stirring, heating and the
-# exhaust conditioner (README.md).
+# a passive exhaust conditioner on cold tap water. Of its sensors only the
+# room-air BME280, on a bus of its own (no pH, DO or turbidity). For testing
+# stirring, heating and the exhaust conditioner (README.md).
 runtime_profiles:
   manual: config/anolis-runtime.mechtwin.manual.yaml
   telemetry: config/anolis-runtime.mechtwin.telemetry.yaml

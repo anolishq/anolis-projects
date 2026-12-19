@@ -137,7 +137,8 @@ CONFIG_AWK=$(cat <<'AWK'
             # i2c-gpio can be loaded more than once: only the instance on
             # bus 1 is this one. Another, including one with no bus= (the
             # kernel then numbers it, probably 3), is left alone, and is not
-            # read as this one's value. Other overlays load once.
+            # read as this one's value. Each other overlay here (i2c3) is
+            # loaded once.
             if (ov == "i2c-gpio") {
                 n = split(params, items, ","); bus1 = 0
                 for (i = 1; i <= n; i++) { item = items[i]; gsub(/[[:space:]]/, "", item); if (item == "bus=1") bus1 = 1 }

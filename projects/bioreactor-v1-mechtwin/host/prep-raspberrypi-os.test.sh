@@ -302,18 +302,18 @@ for other in 'dtoverlay=i2c-gpio,bus=4,i2c_gpio_sda=23,i2c_gpio_scl=24' 'dtoverl
   fi
 done
 
-# 13. The room sensor's bus: a bare dtoverlay=i2c3 already in config.txt is
-#     rewritten in place, once, to name its pins, and a second apply then
+# 13. The room sensor's bus: a bare dtoverlay=i2c3 already in config.txt, as its
+#     first line, is rewritten there, once, to name its pins, and a second apply then
 #     changes nothing; it is not treated as an i2c-gpio instance on another bus.
 prepared i2c3
 sed -i '/^dtoverlay=i2c3/d' "$(cfg i2c3)"
-printf '%s\n' 'dtoverlay=i2c3' >>"$(cfg i2c3)"
+sed -i '1i dtoverlay=i2c3' "$(cfg i2c3)"
 prep i2c3 --check
 check_rc="$(rc i2c3)"
 prep i2c3
 after="$(sum "$(cfg i2c3)")"
 prep i2c3
-if [[ "${check_rc}" == 1 && "$(count "$(cfg i2c3)" dtoverlay=i2c3,pins_4_5)" == 1 && "$(grep -c '^dtoverlay=i2c3' "$(cfg i2c3)")" == 1 \
+if [[ "${check_rc}" == 1 && "$(sed -n 1p "$(cfg i2c3)")" == dtoverlay=i2c3,pins_4_5 && "$(grep -c '^dtoverlay=i2c3' "$(cfg i2c3)")" == 1 \
   && "$(sum "$(cfg i2c3)")" == "${after}" ]] && grep -q 'nothing to do' "${tmp}/i2c3/out.log"; then
   pass "a bare dtoverlay=i2c3 is rewritten in place once, and a second apply changes nothing"
 else

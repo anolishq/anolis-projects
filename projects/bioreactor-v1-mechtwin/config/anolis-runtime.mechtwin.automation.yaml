@@ -278,7 +278,8 @@ automation:
               duty2_pct: 0
 
 # Software safe state for POST /v0/estop: the same calls as bioreactor-v1, for
-# this machine's three devices (bioreactor-v1's manual config explains each).
+# this machine's three actuating devices (bioreactor-v1's manual config explains
+# each). The room-air BME280 has nothing to make safe.
 # It is a software stop, not an emergency stop (anolis docs/safety.md).
 safety:
   safe_state:
