@@ -1,5 +1,5 @@
 runtime:
-  name: bioreactor-full
+  name: bioreactor-dual-dosing
   shutdown_timeout_ms: 3000
   startup_timeout_ms: 30000
 

@@ -1,5 +1,5 @@
 runtime:
-  name: mechtwin-automation
+  name: bioreactor-twin-vessel
   # Beside the config's directory: <prefix>/anolis-data once installed. A run
   # from a checkout uses <project>/anolis-data (anolishq/anolis#643).
   data_dir: ../anolis-data
