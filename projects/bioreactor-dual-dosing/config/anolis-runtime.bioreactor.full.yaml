@@ -1,5 +1,5 @@
 runtime:
-  name: bioreactor-full
+  name: bioreactor-dual-dosing
   # Beside the config's directory: <prefix>/anolis-data once installed, and
   # the same after the quickstart copies this file over runtime.yaml
   # (anolishq/anolis#643). A run from a checkout uses <project>/anolis-data.

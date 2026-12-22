@@ -1,5 +1,5 @@
 runtime:
-  name: i2c-sensor-bench-manual
+  name: i2c-sensor-bench
   # Beside the config's directory: <prefix>/anolis-data once installed.
   data_dir: ../anolis-data
   shutdown_timeout_ms: 3000
