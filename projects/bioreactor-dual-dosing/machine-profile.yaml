@@ -165,7 +165,7 @@ components:
       version: "0.7.0"
     adafruit:
       repo: anolishq/anolis-provider-adafruit
-      version: "0.3.0"
+      version: "0.3.2"
   optional:
     telemetry_export:
       package: anolis-telemetry-export
