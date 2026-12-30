@@ -90,7 +90,7 @@ components:
   providers:
     bread:
       repo: anolishq/anolis-provider-bread
-      version: "0.17.0"
+      version: "0.18.0"
     adafruit:
       repo: anolishq/anolis-provider-adafruit
       version: "0.3.2"
